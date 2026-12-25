@@ -343,7 +343,7 @@ function formHtml(s, opt = {}) {
   <label data-chainrow ${kind ? '' : 'hidden'}>通路<select name="chain">${chainOptions(kind, s.country, s.chain)}</select></label>` : ''}
   ${inp('district','區／鄉鎮市')}${inp('area','商圈')}
   ${inp('address','地址')}
-  <div class="row"><button type="button" class="btn" data-act="maps">開 Maps</button><button type="button" class="btn" data-act="search">上網查</button><button type="button" class="btn" data-act="paste">貼上地址</button></div>
+  <div class="row"><a class="btn" target="_blank" rel="noopener" data-act="maps">開 Maps</a><a class="btn" target="_blank" rel="noopener" data-act="search">上網查</a><button type="button" class="btn" data-act="paste">貼上地址</button></div>
   ${inp('hours','營業時間')}${inp('restHours','休息時間')}${s.tab === 'sight' ? inp('ticket','門票價格') : ''}${inp('phone','電話')}
   <label>類型（可複選）</label><div class="cats">${all.map(c => catHtml(c, (s.categories || []).includes(c))).join('')}</div>
   <div class="row"><input name="newType" placeholder="新增類型"><button type="button" class="btn" data-act="addType">加入</button></div>
@@ -397,10 +397,12 @@ function readForm(el, old) {
   if (!s.limited) s.startDate = s.endDate = '';
   return s;
 }
+/* 用真的連結開新分頁（有些瀏覽器會擋程式開窗）；網址在點下去時照目前輸入更新 */
+function liveLink(a, url) { const set = () => a.href = url(); set(); a.onpointerdown = set; a.onclick = () => { set(); keepDrafts(); }; }
 function bindForm(el, model) {
   const now = () => ({...model, ...readForm(el, model)});
-  el.querySelector('[data-act=maps]').onclick = () => open(mapsUrl(now()), '_blank', 'noopener');
-  el.querySelector('[data-act=search]').onclick = () => open(searchUrl(now()), '_blank', 'noopener');
+  liveLink(el.querySelector('[data-act=maps]'), () => mapsUrl(now()));
+  liveLink(el.querySelector('[data-act=search]'), () => searchUrl(now()));
   el.querySelector('[data-act=paste]').onclick = async () => {
     try { (el.querySelector('[name=address]') || el.querySelector('[data-alt=address] [data-v]')).value = (await navigator.clipboard.readText()).trim(); } catch { toast('無法讀剪貼簿，請長按欄位貼上'); }
   };
@@ -729,7 +731,7 @@ const goodHtml = d => (g, k) => g.skip
   ? ''
   : `<div class="good" data-g="${k}">
   <label>品名<input data-gf="name" value="${esc(g.name)}"></label><label>原名<input data-gf="nameLocal" value="${esc(g.nameLocal)}"></label>
-  <div class="row"><button type="button" class="btn" data-gsearch>上網查</button></div>
+  <div class="row"><a class="btn" target="_blank" rel="noopener" data-gsearch>上網查</a></div>
   <label>國家<input data-gf="country" value="${esc(g.country)}"></label>
   <label>哪裡買（縣市或通路）<input data-gf="city" value="${esc(g.city)}"></label>
   <label>快速選通路<select data-gch><option value="">選通路…</option>${options(CHANNELS, g.city)}</select></label>
@@ -816,7 +818,7 @@ function cmpCell(c, k, side) {
 }
 function cmpHtml(c, ek) {
   const miss = c.flag ? cmpMissing(c) : [];
-  const find = side => `<div class="cside"><button type="button" class="btn" data-csearch="${side}">上網查</button></div>`;
+  const find = side => `<div class="cside"><a class="btn" target="_blank" rel="noopener" data-csearch="${side}">上網查</a></div>`;
   return `<div class="cmp" data-cmp="${ek}">` + cmpKeys(c.tab).filter(k => cmpShown(c, k)).map(k => {
     const arrows = k === 'photos' ? '' : `<button type="button" data-copy="n" aria-label="左邊帶到右邊">→</button><button type="button" data-copy="o" aria-label="右邊帶到左邊">←</button>`;
     return `<div class="crow ${miss.includes(k) ? 'miss' : ''}" data-k="${k}"><h4>${esc(cmpLabel(c, k))}</h4>
@@ -870,7 +872,7 @@ function bindCmp(box, c, redraw) {
       redraw();
     });
   });
-  box.querySelectorAll('[data-csearch]').forEach(b => b.onclick = () => open(searchUrl({...c[b.dataset.csearch], tab:c.tab}), '_blank', 'noopener'));
+  box.querySelectorAll('[data-csearch]').forEach(b => liveLink(b, () => searchUrl({...c[b.dataset.csearch], tab:c.tab})));
   box.querySelectorAll('[data-cpic]').forEach(b => b.onchange = () => {
     const [side, i] = b.dataset.cpic.split(':');
     c[side].pics[+i].on = b.checked;
@@ -1013,6 +1015,7 @@ async function saveDraft(n) {
   // 其他張表單上還沒存的修改不能被重畫蓋掉，所以只收合這一張
   el.outerHTML = doneRow(d);
   cmpBar();
+  keepDrafts();
 }
 /* 底部固定的左右標示 */
 function cmpBar() {
@@ -1153,7 +1156,7 @@ function draftsPage() {
     });
     el.querySelectorAll('[data-g]').forEach(box => {
       const k = +box.dataset.g;
-      box.querySelector('[data-gsearch]').onclick = () => { readDraft(el, d); open(searchUrl({...d.goods[k], tab:'buy'}), '_blank', 'noopener'); };
+      liveLink(box.querySelector('[data-gsearch]'), () => searchUrl({tab:'buy', name:box.querySelector('[data-gf=name]').value.trim(), nameLocal:box.querySelector('[data-gf=nameLocal]').value.trim()}));
       const city = box.querySelector('[data-gf=city]'), quick = box.querySelector('[data-gch]');
       const kind = document.createElement('select');   // bindChain 需要的替身
       kind.innerHTML = `<option></option>${options(Object.keys(CHAINS))}`;
@@ -1216,6 +1219,18 @@ function settings() {
   });
 }
 
+/* ---------- 暫存 ---------- */
+/* 確認頁還沒存的內容：跳去上網查、切換 App 或重新整理後可以接著做 */
+function keepDrafts() {
+  if (state.page === 'drafts') keepForms();
+  try {
+    if (state.page === 'drafts' && drafts.some(d => !d.saved && !d.gone)) localStorage.setItem('pending', JSON.stringify({at:Date.now(), drafts}));
+    else localStorage.removeItem('pending');
+  } catch { localStorage.removeItem('pending'); }
+}
+addEventListener('pagehide', keepDrafts);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepDrafts(); });
+
 /* ---------- 啟動 ---------- */
 function stepBack() { if (state.page === 'drafts') keepForms(); back(); }
 // 左上角箭頭和手機的「上一頁」走同一條路，一次退一步，不會直接跳出 App
@@ -1245,9 +1260,14 @@ async function takeShared() {
   if (!failures.length) for (const k of await c.keys()) await c.delete(k);   // 失敗時保留，可重新分享
 }
 
+const shared = new URLSearchParams(location.search).has('shared');
+const pending = shared ? null : store.get('pending', null);
+const resume = pending && Date.now() - pending.at < 864e5 && pending.drafts?.length;
+if (resume) { drafts = pending.drafts; stack.push({...state}); state.page = 'drafts'; }
 render();
-// 從「分享」進來就直接處理，不放開場動畫
-if (!new URLSearchParams(location.search).has('shared')) showCover(
+if (resume) toast('已還原還沒儲存的資料', 5000);
+// 從「分享」進來就直接處理；有沒存完的也直接接著做，不放開場動畫
+if (!shared && !resume) showCover(
   () => { goHome(); openAdd(); },
   () => goHome());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
