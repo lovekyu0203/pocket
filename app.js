@@ -55,13 +55,13 @@ async function api(action, body = {}) {
 }
 let toastTimer;
 function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, ms); }
-const fail = e => toast(e.message || String(e), 6000);
+const fail = e => { if (e.message !== '') toast(e.message || String(e), 6000); };
 // 進度條會一直留著，做完才收掉
 const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p.hidden = !msg; };
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 4)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 5)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores; trips = res.trips;
   store.set('data', data); store.set('trips', trips);
   if (state.page !== 'drafts') render();   // 不蓋掉正在填的內容
@@ -163,7 +163,8 @@ function render() {
   $('#back').hidden = state.page === 'home';
   $('#tabs').hidden = state.page !== 'home';
   $('#add').hidden = !['home','list'].includes(state.page);
-  document.body.classList.remove('hasbar');
+  document.body.classList.remove('hasbar', 'hascmp');
+  $('#cmpbar')?.remove();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   $('#title').textContent = {home:'口袋名單', list: state.limited ? '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
   ({home, chains, list, group, trip: tripPage, detail, add, drafts: draftsPage, settings})[state.page]();
@@ -449,9 +450,10 @@ function bindPhotos(root, h) {
   };
 }
 
-async function save(s, pics, cover = 0) {
-  const {byTab, alt, pics: _p, cover: _c, picked, dupChoice, sameAs, photo, skip, manual, ...clean} = s;
+async function save(s, pics, cover = 0, bump = false) {
+  const {byTab, alt, pics: _p, cover: _c, picked, dupChoice, sameAs, photo, skip, manual, cmp, stale, savedId, ...clean} = s;
   const body = {store: clean};
+  if (bump) body.bump = true;
   if (pics) {
     const add = pics.filter(p => p.b64), top = pics[cover];
     clean.photos = pics.filter(p => p.id).map(p => p.id);
@@ -709,15 +711,6 @@ function matchOf(s) {
   const guess = s.sameAs && data.find(x => x.id === s.sameAs && x.tab === s.tab);
   return guess ? {old:guess, exact:false} : null;
 }
-function merge(old, s) {
-  const out = {id: old.id};
-  for (const k of ['nameLocal','area','district','address','hours','restHours','ticket','phone','sourceUrl','note','pairId','chain']) out[k] = old[k] || s[k] || '';
-  out.categories = [...new Set([...old.categories, ...(s.categories || [])])];
-  out.items = [...old.items, ...(s.items || []).filter(i => !old.items.some(o => o.name === i.name))];
-  out.limited = old.limited || s.limited; out.endDate = s.endDate || old.endDate; out.startDate = s.startDate || old.startDate || '';
-  return out;
-}
-
 const goodPhoto = (d, g) => (!d.picked && g.photo) || d.pics[d.cover]?.b64 || '';
 const goodHtml = d => (g, k) => g.skip
   ? `<div class="good skipped" data-g="${k}"><span>已略過：${esc(g.name || '未命名商品')}</span><button type="button" class="btn" data-unskip>復原</button></div>`
@@ -743,6 +736,186 @@ function readGoods(el, d) {
     g.items = lines.filter(x => !x.startsWith('購買店家')).map(line => { const [name, ...ja] = line.split(/[｜|]/).map(x => x.trim()); return {name, ja: ja.join(' '), done:false}; });
   });
 }
+/* ---------- 合併：新舊左右比對 ---------- */
+const CMP_LABEL = {photos:'照片', name:'名稱', nameLocal:'原名', country:'國家', city:'縣市／通路', chain:'哪一家', district:'區／鄉鎮市', area:'商圈', address:'地址', hours:'營業時間', restHours:'休息時間', ticket:'門票價格', phone:'電話', categories:'類型', items:'', note:'備註', limited:'限時活動'};
+const cmpKeys = tab => tab === 'buy' ? ['photos','name','nameLocal','country','city','chain','categories','items','limited']
+  : ['photos','name','nameLocal','country','city','chain','district','area','address','hours','restHours',...(tab === 'sight' ? ['ticket'] : []),'phone','categories','items','note','limited'];
+const itemLines = items => (items || []).map(i => i.ja ? `${i.name}｜${i.ja}` : i.name);
+function cmpValues(s, pics) {
+  const v = {pics: pics.map(p => ({...p, on:false})), categories: (s.categories || []).map(c => ({v:c, on:false}))};
+  for (const k of ['name','nameLocal','country','city','district','area','address','hours','restHours','ticket','phone','note'])
+    v[k] = s.alt?.[k] ? uniq(s.alt[k].map(r => r.v)).join(' ／ ') : String(s[k] || '');
+  v.chain = CHAINS[cityName(s.city)] ? s.chain || '' : '';
+  v.items = itemLines(s.items).join('\n');
+  // 待買的「原因」和「備註」是同一欄
+  if (s.tab === 'buy') v.items = [v.note, v.items].filter(Boolean).join('\n');
+  v.limited = {on:!!s.limited, startDate:s.startDate || '', endDate:s.endDate || ''};
+  return v;
+}
+/* 建立或更新這筆的比對狀態；勾選和改過的內容要留著 */
+function cmpFor(x) {
+  const o = x.owner, old = x.m.old;
+  if (!o.cmp || o.cmp.id !== old.id) {
+    o.cmp = {id:old.id, tab:x.s.tab, n: cmpValues(x.s, x.pics), o: cmpValues(old, picsOf(old).map(id => ({id}))), on:{}, cover:'', flag:false};
+    o.stale = false;
+  } else if (o.stale) {
+    // 讀了補充資料：左邊換成最新內容
+    const next = cmpValues(x.s, x.pics);
+    next.pics = next.pics.map(p => o.cmp.n.pics.find(q => q.b64 === p.b64) || p);
+    next.pics.push(...o.cmp.n.pics.filter(p => !next.pics.some(q => q.b64 === p.b64)));
+    next.categories = next.categories.map(c => o.cmp.n.categories.find(q => q.v === c.v) || c);
+    o.cmp.n = next; o.stale = false;
+  }
+  return o.cmp;
+}
+const pickedCity = c => c.on.city?.n ? c.n.city : c.on.city?.o ? c.o.city : '';
+const cmpHas = (c, k) => k === 'chain' && pickedCity(c) && !CHAINS[cityName(pickedCity(c))] ? false : k === 'photos' ? c.n.pics.length + c.o.pics.length > 0
+  : k === 'categories' ? c.n.categories.length + c.o.categories.length > 0
+  : k === 'limited' ? c.n.limited.on || c.o.limited.on
+  : !!(c.n[k] || c.o[k]);
+const cmpPicked = (c, k) => k === 'photos' ? [...c.n.pics, ...c.o.pics].some(p => p.on)
+  : k === 'categories' ? [...c.n.categories, ...c.o.categories].some(t => t.on)
+  : !!(c.on[k]?.n || c.on[k]?.o);
+const cmpMissing = c => cmpKeys(c.tab).filter(k => cmpHas(c, k) && !cmpPicked(c, k));
+const cmpShown = (c, k) => k === 'chain' ? !!(CHAINS[cityName(c.n.city)] || CHAINS[cityName(c.o.city)]) : k === 'limited' ? cmpHas(c, k) : k === 'categories' ? cmpHas(c, k) : true;
+const cmpLabel = (c, k) => k === 'items' ? (c.tab === 'buy' ? '原因與備註' : TABS[c.tab].items) : k === 'name' ? TABS[c.tab].name : CMP_LABEL[k];
+
+function cmpCell(c, k, side) {
+  const v = c[side];
+  if (k === 'photos') return v.pics.map((p, i) => `<div class="cpic"><img ${srcAttr(p)}><label><input type="checkbox" data-cpic="${side}:${i}" ${p.on ? 'checked' : ''}>保留</label>
+    <label><input type="radio" data-ccover="${side}:${i}" ${c.cover === side + ':' + i ? 'checked' : ''}>縮圖</label></div>`).join('')
+    + (side === 'n' ? '<label class="addpic">＋加照片<input type="file" data-cadd accept="image/*" multiple hidden></label>' : v.pics.length ? '' : '<span class="none">沒有照片</span>');
+  if (k === 'categories') return v.categories.map((t, i) => `<label class="ctag"><input type="checkbox" data-ctag="${side}:${i}" ${t.on ? 'checked' : ''}><span>${esc(t.v)}</span></label>`).join('') || '<span class="none">沒有</span>';
+  const check = `<input type="checkbox" data-con="${side}" ${c.on[k]?.[side] ? 'checked' : ''} aria-label="保留">`;
+  if (k === 'limited') {
+    const l = v.limited;
+    return `${check}<div class="cval"><label class="mini"><input type="checkbox" data-lim="on" ${l.on ? 'checked' : ''}>限時</label>
+      <label class="mini"><input type="checkbox" data-lim="now" ${l.startDate === 'now' ? 'checked' : ''}>即日起</label>
+      <label class="mini">開始<input type="date" data-lim="startDate" value="${esc(l.startDate === 'now' ? '' : l.startDate)}"></label>
+      <label class="mini">結束<input type="date" data-lim="endDate" value="${esc(l.endDate)}"></label></div>`;
+  }
+  if (k === 'chain') {
+    const kind = CHAINS[cityName(v.city)] ? cityName(v.city) : '';
+    return kind ? `${check}<select class="cval" data-cv>${options(chainList(kind, v.country), v.chain || '其他')}</select>` : '<span class="none">—</span>';
+  }
+  return `${check}<textarea class="cval" data-cv rows="1">${esc(v[k])}</textarea>`;
+}
+function cmpHtml(c, ek) {
+  const miss = c.flag ? cmpMissing(c) : [];
+  return `<div class="cmp" data-cmp="${ek}">` + cmpKeys(c.tab).filter(k => cmpShown(c, k)).map(k => {
+    const arrows = k === 'photos' ? '' : `<button type="button" data-copy="n" aria-label="左邊帶到右邊">→</button><button type="button" data-copy="o" aria-label="右邊帶到左邊">←</button>`;
+    return `<div class="crow ${miss.includes(k) ? 'miss' : ''}" data-k="${k}"><h4>${esc(cmpLabel(c, k))}</h4>
+      <div class="cside">${cmpCell(c, k, 'n')}</div><div class="carrow">${arrows}</div><div class="cside">${cmpCell(c, k, 'o')}</div></div>`;
+  }).join('') + '</div>';
+}
+/* 輸入框依內容長高 */
+function grow(box) { box.querySelectorAll('textarea.cval').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }); }
+const firstMiss = () => view.querySelector('.crow.miss');
+const scrollMiss = () => firstMiss()?.scrollIntoView({block:'center', behavior:'smooth'});
+function bindCmp(box, c, redraw) {
+  const mark = key => {
+    if (!c.flag) return;
+    const row = box.querySelector(`.crow[data-k="${key}"]`);
+    const missing = cmpMissing(c), was = row.classList.contains('miss');
+    box.querySelectorAll('.crow').forEach(r => r.classList.toggle('miss', missing.includes(r.dataset.k)));
+    if (was && !missing.includes(key)) scrollMiss();
+  };
+  box.querySelectorAll('.crow').forEach(row => {
+    const k = row.dataset.k;
+    const sides = [...row.querySelectorAll('.cside')];
+    row.querySelectorAll('[data-con]').forEach(b => b.onchange = () => {
+      const side = b.dataset.con, on = c.on[k] || (c.on[k] = {n:false, o:false});
+      on[side] = b.checked;
+      // 只能有一個值的欄位左右擇一；長文字可以兩邊都留
+      if (b.checked && k !== 'items' && k !== 'note') {
+        const other = side === 'n' ? 'o' : 'n';
+        on[other] = false;
+        const el = row.querySelector(`[data-con="${other}"]`); if (el) el.checked = false;
+      }
+      mark(k);
+    });
+    sides.forEach((cell, i) => {
+      const side = i ? 'o' : 'n';
+      const input = cell.querySelector('[data-cv]');
+      if (input) {
+        input.oninput = () => { c[side][k] = input.value; if (input.tagName === 'TEXTAREA') grow(row); };
+        input.onchange = () => { c[side][k] = input.value.trim(); if (['city','country'].includes(k)) redraw(); };
+      }
+      cell.querySelectorAll('[data-lim]').forEach(el => el.onchange = () => {
+        const l = c[side].limited, f = el.dataset.lim;
+        if (f === 'on') l.on = el.checked;
+        else { l.on = true; if (f === 'now') l.startDate = el.checked ? 'now' : ''; else l[f] = el.value; redraw(); }
+      });
+    });
+    row.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => {
+      const from = b.dataset.copy, to = from === 'n' ? 'o' : 'n';
+      if (k === 'categories') { for (const t of c[from].categories) if (!c[to].categories.some(x => x.v === t.v)) c[to].categories.push({v:t.v, on:false}); }
+      else c[to][k] = structuredClone(c[from][k]);
+      redraw();
+    });
+  });
+  box.querySelectorAll('[data-cpic]').forEach(b => b.onchange = () => {
+    const [side, i] = b.dataset.cpic.split(':');
+    c[side].pics[+i].on = b.checked;
+    if (!b.checked && c.cover === b.dataset.cpic) { c.cover = ''; box.querySelector(`[data-ccover="${b.dataset.cpic}"]`).checked = false; }
+    mark('photos');
+  });
+  box.querySelectorAll('[data-ccover]').forEach(r => r.onchange = () => {
+    box.querySelectorAll('[data-ccover]').forEach(x => x.checked = x === r);
+    c.cover = r.dataset.ccover;
+    const keep = box.querySelector(`[data-cpic="${c.cover}"]`);
+    if (!keep.checked) { keep.checked = true; keep.onchange(); }
+  });
+  box.querySelectorAll('[data-ctag]').forEach(b => b.onchange = () => {
+    const [side, i] = b.dataset.ctag.split(':');
+    c[side].categories[+i].on = b.checked;
+    mark('categories');
+  });
+  box.querySelector('[data-cadd]')?.addEventListener('change', async e => {
+    try { for (const f of e.target.files) c.n.pics.push({b64: await fileJpeg(f), added:true, on:true}); redraw(); mark('photos'); } catch (err) { fail(err); }
+  });
+  grow(box);
+}
+/* 比對結果 → 要存的內容。沒勾的欄位就是空白 */
+function cmpResult(c, old, s) {
+  const val = k => c.on[k]?.n ? String(c.n[k]).trim() : c.on[k]?.o ? String(c.o[k]).trim() : '';
+  const both = k => [...new Set(['o','n'].filter(side => c.on[k]?.[side]).flatMap(side => String(c[side][k]).split('\n')).map(x => x.trim()).filter(Boolean))];
+  const out = {id: old.id, tab: old.tab, name: val('name')};
+  for (const k of ['nameLocal','country','district','area','address','hours','restHours','phone']) if (cmpKeys(c.tab).includes(k)) out[k] = val(k);
+  if (c.tab === 'sight') out.ticket = val('ticket');
+  out.city = cityName(val('city'));
+  out.country = (out.country || '其他').replace(/臺/g, '台');
+  out.chain = CHAINS[out.city] ? val('chain') || '其他' : '';
+  out.categories = [...new Set([...c.o.categories, ...c.n.categories].filter(t => t.on).map(t => t.v))];
+  let lines = both('items');
+  if (c.tab === 'buy') { out.note = lines.filter(x => x.startsWith('購買店家')).join('\n'); lines = lines.filter(x => !x.startsWith('購買店家')); }
+  else out.note = both('note').join('\n');
+  const had = [...(old.items || []), ...(s.items || [])];
+  out.items = lines.map(line => {
+    const [name, ...ja] = line.split(/[｜|]/).map(x => x.trim()), was = had.find(i => i.name === name);
+    return {name, ja: ja.join(' '), done: !!was?.done, date: was?.date || ''};
+  });
+  const l = c.on.limited?.n ? c.n.limited : c.on.limited?.o ? c.o.limited : null;
+  out.limited = !!l?.on; out.startDate = l?.on ? l.startDate : ''; out.endDate = l?.on ? l.endDate : '';
+  out.sourceUrl = old.sourceUrl || s.sourceUrl || '';
+  out.pairId = old.pairId || s.pairId || '';
+  const picked = [];
+  for (const side of ['n','o']) c[side].pics.forEach((p, i) => { if (p.on) picked.push({p, key: side + ':' + i}); });
+  const cover = Math.max(0, picked.findIndex(x => x.key === c.cover));
+  return {body: out, pics: picked.map(x => x.p), cover};
+}
+function ask(msg, yes, no) {
+  return new Promise(ok => {
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = `<div class="box" role="dialog" aria-modal="true"><p>${esc(msg)}</p><div class="row">${no ? `<button class="btn" data-a="0">${esc(no)}</button>` : ''}<button class="btn main" data-a="1">${esc(yes)}</button></div></div>`;
+    document.body.appendChild(m);
+    m.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { m.remove(); ok(b.dataset.a === '1'); });
+  });
+}
+const entryKey = (d, x) => x.owner === d.s ? 's' : String(d.goods.indexOf(x.owner));
+const merging = d => dupList(d).filter(x => choiceOf(x.owner, x.m) === 'merge');
+
 function readDraft(el, d) {
   Object.assign(d.s, readForm(el, d.s));
   if (d.goods) readGoods(el, d);
@@ -754,7 +927,7 @@ function entries(d) {
   const out = [];
   if (d.want.shop) out.push({s: d.s, owner: d.s, pics: d.pics, cover: d.cover});
   if (d.want.buy) for (const g of d.goods.filter(g => !g.skip)) {
-    const {skip, manual, photo, dupChoice, ...rest} = g;
+    const {skip, manual, photo, dupChoice, cmp, stale, savedId, ...rest} = g;
     // 商品自己有辨識到的照片就用它；使用者另外加的照片也一起帶
     const own = !d.picked && photo;
     out.push({s: {...rest, tab:'buy', area:'', address:'', hours:'', restHours:'', ticket:'', phone:'', visited:false}, owner:g,
@@ -762,41 +935,75 @@ function entries(d) {
   }
   return out;
 }
-const dupList = d => entries(d).map(x => ({...x, m: matchOf(x.s)})).filter(x => x.m);
+const dupList = d => entries(d).filter(x => !x.owner.savedId).map(x => ({...x, m: matchOf(x.s)})).filter(x => x.m);
 const choiceOf = (owner, m) => owner.dupChoice || (m.exact ? 'merge' : '');
 
+class Cancel extends Error { constructor() { super(''); } }
+/* 儲存前檢查比對區有沒有漏勾；回傳 false 代表使用者要回去勾 */
+async function checkCmp(d, el) {
+  const list = merging(d).map(x => ({c: cmpFor(x), k: entryKey(d, x)}));
+  const show = c => {
+    c.flag = true;
+    const box = el.querySelector(`[data-cmp="${list.find(x => x.c === c).k}"]`), missing = cmpMissing(c);
+    box.querySelectorAll('.crow').forEach(r => r.classList.toggle('miss', missing.includes(r.dataset.k)));
+    setTimeout(scrollMiss, 50);
+  };
+  const noName = list.find(x => !(x.c.on.name?.n && x.c.n.name.trim()) && !(x.c.on.name?.o && x.c.o.name.trim()));
+  if (noName) {
+    await ask(`${cmpLabel(noName.c, 'name')}還沒勾`, '好');
+    list.forEach(x => show(x.c));
+    el.querySelector(`[data-cmp="${noName.k}"] [data-k=name]`).scrollIntoView({block:'center', behavior:'smooth'});
+    return false;
+  }
+  if (!list.some(x => cmpMissing(x.c).length)) return true;
+  if (await ask('還有沒勾到的，確定儲存？', '是', '否')) return true;
+  list.forEach(x => show(x.c));
+  return false;
+}
 async function saveDraft(n) {
   const d = drafts[n], el = view.querySelector(`[data-n="${n}"]`);
   readDraft(el, d);
-  const list = entries(d);
-  if (!list.length) throw new Error('沒有要儲存的項目');
-  if (list.some(x => !x.s.name)) throw new Error(list.find(x => !x.s.name).s.tab === 'buy' ? '請填品名' : '請填名稱');
-  const unsure = dupList(d).find(x => !choiceOf(x.owner, x.m));
+  const all = entries(d);
+  if (!all.length) throw new Error('沒有要儲存的項目');
+  const dups = dupList(d);
+  const unsure = dups.find(x => !choiceOf(x.owner, x.m));
   if (unsure) { redrawDrafts(); throw new Error(`「${unsure.s.name}」疑似重複，請先選合併或另外存`); }
-  const pairId = d.want && new Set(list.map(x => x.s.tab)).size > 1 ? (crypto.randomUUID?.() || String(Date.now() + Math.random())) : '';
+  const isMerge = x => dups.some(y => y.owner === x.owner && choiceOf(y.owner, y.m) === 'merge');
+  const bad = all.find(x => !x.owner.savedId && !isMerge(x) && !x.s.name);
+  if (bad) throw new Error(bad.s.tab === 'buy' ? '請填品名' : '請填名稱');
+  if (!await checkCmp(d, el)) throw new Cancel();
+  const pairId = d.want && new Set(all.map(x => x.s.tab)).size > 1 ? (crypto.randomUUID?.() || String(Date.now() + Math.random())) : '';
   // 先決定每一筆要併給誰，避免同一張卡的商品互相比對到
-  const plan = list.map(x => { const m = matchOf(x.s); return {...x, dup: m && choiceOf(x.owner, m) === 'merge' ? m.old : null}; });
+  const plan = all.map(x => ({...x, dup: isMerge(x) ? dups.find(y => y.owner === x.owner).m.old : null}));
   const saved = [];
   d.merged = false;
   for (const x of plan) {
+    // 重試時不要再存一次已經成功的
+    const done = x.owner.savedId && data.find(y => y.id === x.owner.savedId);
+    if (done) { saved.push(done); continue; }
     const s = {...x.s, city: cityName(x.s.city), country: (x.s.country || '其他').replace(/臺/g, '台')};
     if (pairId) s.pairId = pairId;
-    let pics = x.pics, cover = x.cover, body = s;
+    let res;
     if (x.dup) {
       d.merged = true;
-      body = merge(x.dup, s);
-      const had = picsOf(x.dup).map(id => ({id}));
-      const fresh = had.length && !d.picked ? x.pics.filter(p => p.added) : x.pics;   // 自己加的照片一定帶著
-      pics = [...had, ...fresh];
-      cover = d.picked && fresh.length ? had.length + x.cover : Math.max(0, picsOf(x.dup).indexOf(x.dup.photoId));
-    }
-    saved.push(await save(body, pics, cover));
-    // 重試時不要再存一次已經成功的
-    x.owner.dupChoice = 'merge'; x.owner.sameAs = saved.at(-1).id;
+      const r = cmpResult(x.owner.cmp, x.dup, s);
+      res = await save(r.body, r.pics, r.cover, true);
+    } else res = await save(s, x.pics, x.cover);
+    saved.push(res);
+    x.owner.savedId = res.id;
   }
   d.saved = saved;
   // 其他張表單上還沒存的修改不能被重畫蓋掉，所以只收合這一張
   el.outerHTML = doneRow(d);
+  cmpBar();
+}
+/* 底部固定的左右標示 */
+function cmpBar() {
+  let bar = $('#cmpbar');
+  const on = state.page === 'drafts' && !!view.querySelector('.cmp');
+  if (on && !bar) { document.body.insertAdjacentHTML('beforeend', '<div id="cmpbar"><b>新資料</b><span></span><b>舊資料</b></div>'); }
+  if (!on && bar) bar.remove();
+  document.body.classList.toggle('hascmp', on);
 }
 const doneRow = d => `<div class="box savedrow">✅ 已${d.merged ? '儲存（重複的已合併）' : '儲存'}${d.saved.map(x => `<button class="btn" data-open="${esc(x.id)}">${TABS[x.tab].label}：${esc(x.name)}</button>`).join('')}</div>`;
 function bindDone() {
@@ -821,22 +1028,26 @@ function finish() {
 const allDone = () => !failures.length && drafts.some(d => d.saved) && drafts.every(d => d.saved || d.gone);
 
 function draftHtml(d, n) {
-  const dups = dupList(d).map(x => {
-    const k = x.owner === d.s ? 's' : d.goods.indexOf(x.owner), c = choiceOf(x.owner, x.m);
-    return `<div class="dupbox">「${esc(x.s.name)}」${x.m.exact ? '已經收藏過' : '疑似和已存的資料重複'}：${TABS[x.m.old.tab].label}「${esc(x.m.old.name)}」（${esc(chainOf(x.m.old) || x.m.old.city)}）
+  const list = dupList(d);
+  const dups = list.map(x => {
+    const k = entryKey(d, x), c = choiceOf(x.owner, x.m);
+    return `<div class="dupbox"><div>${x.m.exact ? '此項已收藏過' : '此項疑似已收藏過'}</div><div>${TABS[x.m.old.tab].label}「${esc(x.m.old.name)}」（${esc(chainOf(x.m.old) || x.m.old.city)}）</div>
       <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="merge" ${c === 'merge' ? 'checked' : ''}>合併</label>
-      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="new" ${c === 'new' ? 'checked' : ''}>另外存</label></div>`;
+      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="new" ${c === 'new' ? 'checked' : ''}>另外存</label></div>`
+      + (c === 'merge' ? cmpHtml(cmpFor(x), k) : '');
   }).join('');
+  const merged = new Set(merging(d).map(x => x.owner));
+  const allMerged = merged.size && entries(d).every(x => merged.has(x.owner) || x.owner.savedId);
   const pick = d.want
     ? `<div class="pick"><label class="chk"><input type="checkbox" data-want="shop" ${d.want.shop ? 'checked' : ''}>購物（存店家）</label><label class="chk"><input type="checkbox" data-want="buy" ${d.want.buy ? 'checked' : ''}>待買（存商品）</label></div>`
     : drafts.length > 1 ? `<label class="chk keep"><input type="checkbox" data-keepd ${d.keep ? 'checked' : ''}>保留（${TABS[d.s.tab].label}：${esc(d.s.name)}）</label>` : '';
   const ok = d.want ? d.want.shop || d.want.buy : d.keep;
   return `<div class="box" data-n="${n}">${pick}${dups}
-    ${photosHtml(d)}
+    ${allMerged ? '' : photosHtml(d)}
     <div class="form"><label>分頁<select name="main">${tabOptions(d.want ? d.main : d.s.tab)}</select></label></div>
     ${suppHtml}
-    <div class="part" ${d.want && !d.want.shop ? 'hidden' : ''}>${d.want?.buy ? '<h2>店家（購物）</h2>' : ''}${formHtml(d.s, {inDraft:true})}</div>
-    ${d.want?.buy ? `<div class="form"><h2>商品（待買）</h2>${d.goods.map(goodHtml(d)).join('')}<div class="row"><button type="button" class="btn" data-more>＋手動新增漏掉的商品</button></div></div>` : ''}
+    <div class="part" ${(d.want && !d.want.shop) || merged.has(d.s) ? 'hidden' : ''}>${d.want?.buy ? '<h2>店家（購物）</h2>' : ''}${formHtml(d.s, {inDraft:true})}</div>
+    ${d.want?.buy ? `<div class="form"><h2>商品（待買）</h2>${d.goods.map((g, k) => merged.has(g) ? `<div hidden>${goodHtml(d)(g, k)}</div>` : goodHtml(d)(g, k)).join('')}<div class="row"><button type="button" class="btn" data-more>＋手動新增漏掉的商品</button></div></div>` : ''}
     <div class="row"><button class="btn main" data-act="save" ${ok ? '' : 'disabled'}>確認儲存</button><button class="btn" data-act="skip">略過整張</button></div></div>`;
 }
 /* 改「分頁」下拉：欄位跟著換，已填的資料帶過去 */
@@ -876,6 +1087,7 @@ async function supplementDraft(el, d) {
     }
     if (x.photo && !d.pics.some(p => p.b64 === x.photo)) d.pics.push({b64:x.photo, added:true});
   }
+  [d.s, ...(d.goods || [])].forEach(o => o.stale = true);
   const y = scrollY; render(); scrollTo(0, y);
   toast('已併入，確認後按「確認儲存」', 5000);
 }
@@ -891,11 +1103,15 @@ function draftsPage() {
   view.querySelectorAll('[data-n]').forEach(el => {
     const n = +el.dataset.n, d = drafts[n];
     bindForm(el.querySelector('.part'), d.s);
-    bindPhotos(el, d);
+    if (el.querySelector(':scope > .photos')) bindPhotos(el, d);
+    el.querySelectorAll('[data-cmp]').forEach(box => {
+      const k = box.dataset.cmp, owner = k === 's' ? d.s : d.goods[+k];
+      bindCmp(box, owner.cmp, () => { keepForms(); const y = scrollY; render(); scrollTo(0, y); });
+    });
     el.querySelector('[data-sgo]').onclick = e => busy(e.target, () => supplementDraft(el, d));
     el.querySelector('[name=main]').onchange = e => { readDraft(el, d); switchTab(d, e.target.value); redrawDrafts2(); };
     const redrawDrafts2 = () => { const y = scrollY; render(); scrollTo(0, y); };
-    el.querySelectorAll('[data-dup]').forEach(r => r.onchange = () => { (r.dataset.dup === 's' ? d.s : d.goods[+r.dataset.dup]).dupChoice = r.value; });
+    el.querySelectorAll('[data-dup]').forEach(r => r.onchange = () => { readDraft(el, d); (r.dataset.dup === 's' ? d.s : d.goods[+r.dataset.dup]).dupChoice = r.value; redrawDrafts2(); });
     el.querySelectorAll('[data-want]').forEach(b => b.onchange = () => {
       readDraft(el, d);
       d.want[b.dataset.want] = b.checked;
@@ -942,10 +1158,11 @@ function draftsPage() {
       if (d.saved || d.gone) continue;
       if (d.want ? !(d.want.shop || d.want.buy) : !d.keep) { d.gone = true; view.querySelector(`[data-n="${n}"]`).remove(); continue; }
       progress(`儲存中：${d.s.name || d.goods?.[0]?.name || ''}`);
-      try { await saveDraft(n); } catch (err) { progress(''); bindDone(); throw new Error(`第 ${n + 1} 張沒有存成功：${err.message}`); }
+      try { await saveDraft(n); } catch (err) { progress(''); bindDone(); if (err instanceof Cancel) return; throw new Error(`第 ${n + 1} 張沒有存成功：${err.message}`); }
     }
     progress(''); keepForms(); render(); scrollTo(0,0); toast('全部儲存完成');
   }));
+  cmpBar();
   loadPhotos().catch(fail);
 }
 
