@@ -703,7 +703,8 @@ const norm = x => String(x || '').toLowerCase().replace(/[\s\-_.·・()（）]/g
 const samePlace = (x, s) => cityOf(x) === cityName(s.city) && (!x.chain || !s.chain || x.chain === s.chain) && (x.district === s.district || !x.district || !s.district);
 /* 回傳 {old, exact}：名稱一樣，或 AI 認為是同一個 */
 function matchOf(s) {
-  const same = data.find(x => x.tab === s.tab && samePlace(x, s) && ((s.name && norm(x.name) === norm(s.name)) || (s.nameLocal && norm(x.nameLocal) === norm(s.nameLocal))));
+  const same = data.find(x => x.tab === s.tab && (s.tab === 'buy' || samePlace(x, s)) && (   // 商品不管在哪裡買，同名就是同一個
+    (s.name && norm(x.name) === norm(s.name)) || (s.nameLocal && norm(x.nameLocal) === norm(s.nameLocal))));
   if (same) return {old:same, exact:true};
   const guess = s.sameAs && data.find(x => x.id === s.sameAs && x.tab === s.tab);
   return guess ? {old:guess, exact:false} : null;
