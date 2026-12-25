@@ -30,6 +30,7 @@ const store = {
 let cfg = store.get('cfg', {url:'', pass:''});
 let data = store.get('data', []);
 let trips = store.get('trips', []);
+const justMerged = new Set();
 let drafts = [];     // 確認頁上的每一筆
 let failures = [];   // 沒辨識成功、可重試的
 const noFilter = () => ({district:'', area:'', type:'', trip:'', todo:false});
@@ -41,7 +42,7 @@ const stack = [];
 async function api(action, body = {}) {
   if (!cfg.url) throw new Error('請先到 ⚙ 設定後端網址和通行碼');
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), action === 'analyze' ? 90000 : 60000);
+  const timer = setTimeout(() => ctl.abort(), action === 'analyze' ? 150000 : 60000);
   let j;
   try {
     // text/plain 可避免 CORS 預檢，Apps Script 不支援預檢
@@ -61,7 +62,7 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 5)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 6)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores; trips = res.trips;
   store.set('data', data); store.set('trips', trips);
   if (state.page !== 'drafts') render();   // 不蓋掉正在填的內容
@@ -122,8 +123,9 @@ function blockHtml(key, list) {
   return `<button class="block" data-key="${esc(key)}"><span class="four" style="border-color:${colorOf(key)}">${cells}</span><b>${esc(l.title)}</b><small>${l.sub ? esc(l.sub) + '<br>' : ''}${list.length} 筆</small></button>`;
 }
 
-function go(patch) { stack.push(structuredClone(state)); Object.assign(state, {added:false}, patch); history.pushState({d: stack.length}, ''); render(); scrollTo(0,0); }
-function back() { state = stack.pop() || {...state, page:'home'}; render(); }
+const leaveDetail = () => { if (state.page === 'detail') justMerged.delete(state.id); };
+function go(patch) { leaveDetail(); stack.push(structuredClone(state)); Object.assign(state, {added:false}, patch); history.pushState({d: stack.length}, ''); render(); scrollTo(0,0); }
+function back() { leaveDetail(); state = stack.pop() || {...state, page:'home'}; render(); }
 
 /* ---------- 照片 ---------- */
 const photoDB = 'photos-v1';
@@ -320,7 +322,7 @@ function tripPage() {
 
 const words = list => list.filter(x => x && x !== '待確認' && x !== '不限分店').join(' ');
 const mapsUrl = s => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(words([s.nameLocal || s.name, s.address || s.district || s.city]));
-const searchUrl = s => 'https://www.google.com/search?q=' + encodeURIComponent(words([s.nameLocal || s.name, s.district || s.city]));
+const searchUrl = s => 'https://www.google.com/search?q=' + encodeURIComponent(words(s.tab === 'buy' ? [...new Set([s.nameLocal, s.name])] : [s.nameLocal || s.name, s.district || s.city]));
 
 const ALT_LABEL = {address:'地址', hours:'營業時間', restHours:'休息時間', phone:'電話', ticket:'門票價格'};
 /* 補充資料跟原本不一樣時：上下兩條讓使用者勾 */
@@ -496,12 +498,14 @@ async function readSupplement(box, name) {
     try {
       const img = jobs[i].file ? await loadImage(jobs[i].file) : null;
       const found = await api('analyze', {image: img && toJpeg(img, 1600), text: jobs[i].text || '', types: typeMap(), supplement: name});
+      const full = img ? toJpeg(img, 1200) : null;
       if (!found.length) throw new Error('AI 沒有讀到相關資料');
-      found.forEach((r, n) => out.push({s: fromAI(r), photo: img && r.photoBox ? toJpeg(img, 700, r.photoBox) : null, first: n === 0}));
+      found.forEach((r, n) => out.push({s: fromAI(r), photo: n === 0 ? full : null, first: n === 0}));
     } catch (e) { errors.push((jobs[i].file ? jobs[i].file.name : '網址／文字') + '：' + (e.message || e)); }
   }
   progress('');
-  if (errors.length) alert('有資料讀不到：\n' + errors.join('\n') + '\n\n網址讀不到的話，請改傳截圖。');
+  if (errors.length) alert(errors.every(e => e.includes('AI 忙線中')) ? 'AI 忙線中，請稍後再試'
+    : '有資料讀不到：\n' + errors.join('\n') + '\n\n網址讀不到的話，請改傳截圖。');
   return out.length ? out : null;
 }
 /* 把補充資料併進目前內容：空的直接填，清單接在後面，地址／時間不同就兩條讓使用者勾 */
@@ -547,7 +551,7 @@ function detail() {
     <div class="row"><a class="btn main" target="_blank" rel="noopener" href="${esc(mapsUrl(s))}">Google Maps</a><a class="btn" target="_blank" rel="noopener" href="${esc(searchUrl(s))}">上網查</a>
     ${/^https?:\/\//i.test(s.sourceUrl) ? `<a class="btn" target="_blank" rel="noopener" href="${esc(s.sourceUrl)}">原文</a>` : ''}</div></div>
     ${partners.length > 1 ? `<div class="box"><b>同一則貼文存了這些（取消勾選＝刪掉那一筆）</b>${partners.map(p => `<label class="chk"><input type="checkbox" checked data-keep="${esc(p.id)}">保留在${TABS[p.tab].label}：${esc(p.name)}</label>`).join('')}</div>` : ''}
-    <details><summary class="btn">編輯</summary><div id="edit" class="box">${suppHtml}${formHtml(s)}${photosHtml(model)}<div class="row"><button class="btn main" id="saveBtn">確認儲存</button></div></div></details>
+    <details><summary class="editrow"><span class="btn">編輯</span>${justMerged.has(s.id) ? '<span class="mergednote">已合併完畢，此為最新版本</span>' : ''}</summary><div id="edit" class="box">${formHtml(s)}${suppHtml}${photosHtml(model)}<div class="row"><button class="btn main" id="saveBtn">確認儲存</button></div></div></details>
     <div class="box" style="margin-top:14px"><label class="chk"><input type="checkbox" id="delChk">刪除這筆</label><div class="row"><button class="btn" id="delBtn" disabled>確認刪除</button></div></div>`;
   bindDoneBar();
   const el = $('#edit');
@@ -617,7 +621,7 @@ function bindFailures() {
   view.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => { const [f] = failures.splice(+b.dataset.retry, 1); analyze([f.job], true); });
   view.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { failures.splice(+b.dataset.drop, 1); render(); });
 }
-function goHome() { stack.length = 0; state = {...state, page:'home', tab:'food', added:false, f:noFilter()}; render(); scrollTo(0,0); }
+function goHome() { leaveDetail(); stack.length = 0; state = {...state, page:'home', tab:'food', added:false, f:noFilter()}; render(); scrollTo(0,0); }
 function openAdd() { addFrom = {state: structuredClone(state), stack: structuredClone(stack)}; go({page:'add'}); }
 const doneBar = () => `<div class="donebar"><button class="btn" data-done="prev">回上一頁</button><button class="btn main" data-done="more">繼續新增</button><button class="btn" data-done="home">回到首頁</button></div>`;
 function bindDoneBar() {
@@ -644,6 +648,7 @@ function add() {
 }
 
 /* 一筆購物／待買的確認卡：d.s 放店家欄位，d.goods 放要買的商品，d.pics 是這張卡的照片 */
+const newId = () => crypto.randomUUID?.() || String(Date.now() + Math.random());
 const channelNote = n => /^購買店家[：:]\s*(藥妝店?|超商|便利商店|超市|百貨公?司?|不限分店|待確認)?\s*$/.test(n || '');
 function makeGood(x = {}) {
   const city = cityName(x.city || '不限分店');
@@ -655,8 +660,8 @@ function goodsFromShop(s) {
   const base = {country:s.country, city:s.city, chain:s.chain, district:s.district, note: s.name ? '購買店家：' + s.name : '', limited:s.limited, startDate:s.startDate, endDate:s.endDate, sourceUrl:s.sourceUrl};
   return s.items.length ? s.items.map(i => makeGood({...base, name:i.name, nameLocal:i.ja})) : [makeGood(base)];
 }
-function makeDraft(s, photo = null, goods = null) {
-  const pics = photo ? [{b64:photo}] : [];
+const picList = (...b64s) => [...new Set(b64s.filter(Boolean))].map(b64 => ({b64}));
+function makeDraft(s, pics = [], goods = null) {
   if (!shopping(s.tab)) return {s, pics, cover:0, keep:true};
   const main = s.tab;
   if (main === 'buy' && !goods) goods = [makeGood(s)];
@@ -678,17 +683,26 @@ async function analyze(jobs) {
         img = job.file ? await loadImage(job.file) : null;
         const found = await api('analyze', {image: img && toJpeg(img, 1600), text: job.text || '', types: typeMap(), existing: existingList()});
         if (!found.length) throw new Error('AI 沒有找到店家或商品');
-        const list = found.map(r => ({s: fromAI(r), photo: img && r.photoBox ? toJpeg(img, 700, r.photoBox) : null}));
-        const goods = list.filter(x => x.s.tab === 'buy').map(x => makeGood({...x.s, photo:x.photo}));
+        const full = img ? toJpeg(img, 1200) : null;   // 封面用完整原圖，裁切圖只當第二張
+        const list = found.map(r => ({s: fromAI(r), crop: img && r.photoBox ? toJpeg(img, 700, r.photoBox) : null}));
+        const products = list.filter(x => x.s.tab === 'buy');
         const shops = list.filter(x => x.s.tab === 'shop');
+        const split = products.length > 1;   // 多個商品：一個商品一框
+        const goodOf = x => makeGood(x.s);
+        const pairId = split && shops.length ? newId() : '';
         for (const x of list) {
           if (x.s.tab === 'buy') continue;
-          drafts.push(makeDraft(x.s, x.photo, x === shops[0] && goods.length ? goods : null));
+          const mine = !split && x === shops[0] && products.length ? products : null;
+          const d = makeDraft(x.s, picList(full, mine?.[0].crop || x.crop), mine && mine.map(goodOf));
+          if (split && x === shops[0]) Object.assign(d, {solo:'shop', want:{shop:true, buy:false}, main:'shop', goods:[], pairId});
+          drafts.push(d);
         }
-        // 只有商品、沒有店家
-        if (!shops.length && goods.length) {
-          const first = list.find(x => x.s.tab === 'buy');
-          drafts.push(makeDraft(first.s, first.photo, goods));
+        if (split) {
+          for (const x of products) drafts.push(Object.assign(makeDraft(x.s, picList(full, x.crop), [goodOf(x)]),
+            {want:{shop:false, buy:true}, main:'buy', pairId, solo: shops.length ? 'buy' : ''}));
+        } else if (!shops.length && products.length) {
+          // 只有商品、沒有店家
+          drafts.push(makeDraft(products[0].s, picList(full, products[0].crop), [goodOf(products[0])]));
         }
       } catch (e) {
         failures.push({job, label:job.label, error:e.message || String(e), thumb: img ? toJpeg(img, 240) : ''});
@@ -711,11 +725,11 @@ function matchOf(s) {
   const guess = s.sameAs && data.find(x => x.id === s.sameAs && x.tab === s.tab);
   return guess ? {old:guess, exact:false} : null;
 }
-const goodPhoto = (d, g) => (!d.picked && g.photo) || d.pics[d.cover]?.b64 || '';
 const goodHtml = d => (g, k) => g.skip
-  ? `<div class="good skipped" data-g="${k}"><span>已略過：${esc(g.name || '未命名商品')}</span><button type="button" class="btn" data-unskip>復原</button></div>`
-  : `<div class="good" data-g="${k}">${goodPhoto(d, g) ? `<img class="goodpic" alt="" src="data:image/jpeg;base64,${goodPhoto(d, g)}">` : ''}
+  ? ''
+  : `<div class="good" data-g="${k}">
   <label>品名<input data-gf="name" value="${esc(g.name)}"></label><label>原名<input data-gf="nameLocal" value="${esc(g.nameLocal)}"></label>
+  <div class="row"><button type="button" class="btn" data-gsearch>上網查</button></div>
   <label>國家<input data-gf="country" value="${esc(g.country)}"></label>
   <label>哪裡買（縣市或通路）<input data-gf="city" value="${esc(g.city)}"></label>
   <label>快速選通路<select data-gch><option value="">選通路…</option>${options(CHANNELS, g.city)}</select></label>
@@ -723,7 +737,7 @@ const goodHtml = d => (g, k) => g.skip
   <label>類型（可複選）</label><div class="cats">${[...new Set([...typesOf('buy'), ...g.categories])].map(c => `<label class="chk"><input type="checkbox" data-gcat value="${esc(c)}" ${g.categories.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}</div>
   <div class="row"><input data-gnew placeholder="新增類型"><button type="button" class="btn" data-gadd>加入</button></div>
   <label>原因與備註<textarea data-gf="memo" rows="3">${esc([g.note, ...g.items.map(i => i.ja ? `${i.name}｜${i.ja}` : i.name)].filter(Boolean).join('\n'))}</textarea></label>
-  <div class="row">${g.manual ? '<button type="button" class="btn" data-del>刪除這個新增</button>' : '<button type="button" class="btn" data-skipg>略過這個商品</button>'}</div></div>`;
+  </div>`;
 /* 原因與備註欄：「購買店家」那行存成備註，其他每行一項 */
 function readGoods(el, d) {
   el.querySelectorAll('[data-g]:not(.skipped)').forEach(box => {
@@ -802,10 +816,12 @@ function cmpCell(c, k, side) {
 }
 function cmpHtml(c, ek) {
   const miss = c.flag ? cmpMissing(c) : [];
+  const find = side => `<div class="cside"><button type="button" class="btn" data-csearch="${side}">上網查</button></div>`;
   return `<div class="cmp" data-cmp="${ek}">` + cmpKeys(c.tab).filter(k => cmpShown(c, k)).map(k => {
     const arrows = k === 'photos' ? '' : `<button type="button" data-copy="n" aria-label="左邊帶到右邊">→</button><button type="button" data-copy="o" aria-label="右邊帶到左邊">←</button>`;
     return `<div class="crow ${miss.includes(k) ? 'miss' : ''}" data-k="${k}"><h4>${esc(cmpLabel(c, k))}</h4>
-      <div class="cside">${cmpCell(c, k, 'n')}</div><div class="carrow">${arrows}</div><div class="cside">${cmpCell(c, k, 'o')}</div></div>`;
+      <div class="cside">${cmpCell(c, k, 'n')}</div><div class="carrow">${arrows}</div><div class="cside">${cmpCell(c, k, 'o')}</div></div>`
+      + (k === 'nameLocal' ? `<div class="crow">${find('n')}<div class="carrow"></div>${find('o')}</div>` : '');
   }).join('') + '</div>';
 }
 /* 輸入框依內容長高 */
@@ -820,7 +836,7 @@ function bindCmp(box, c, redraw) {
     box.querySelectorAll('.crow').forEach(r => r.classList.toggle('miss', missing.includes(r.dataset.k)));
     if (was && !missing.includes(key)) scrollMiss();
   };
-  box.querySelectorAll('.crow').forEach(row => {
+  box.querySelectorAll('.crow[data-k]').forEach(row => {
     const k = row.dataset.k;
     const sides = [...row.querySelectorAll('.cside')];
     row.querySelectorAll('[data-con]').forEach(b => b.onchange = () => {
@@ -854,6 +870,7 @@ function bindCmp(box, c, redraw) {
       redraw();
     });
   });
+  box.querySelectorAll('[data-csearch]').forEach(b => b.onclick = () => open(searchUrl({...c[b.dataset.csearch], tab:c.tab}), '_blank', 'noopener'));
   box.querySelectorAll('[data-cpic]').forEach(b => b.onchange = () => {
     const [side, i] = b.dataset.cpic.split(':');
     c[side].pics[+i].on = b.checked;
@@ -928,10 +945,8 @@ function entries(d) {
   if (d.want.shop) out.push({s: d.s, owner: d.s, pics: d.pics, cover: d.cover});
   if (d.want.buy) for (const g of d.goods.filter(g => !g.skip)) {
     const {skip, manual, photo, dupChoice, cmp, stale, savedId, ...rest} = g;
-    // 商品自己有辨識到的照片就用它；使用者另外加的照片也一起帶
-    const own = !d.picked && photo;
     out.push({s: {...rest, tab:'buy', area:'', address:'', hours:'', restHours:'', ticket:'', phone:'', visited:false}, owner:g,
-      pics: own ? [{b64:photo}, ...d.pics.filter(p => p.added)] : d.pics, cover: own ? 0 : d.cover});
+      pics: d.pics, cover: d.cover});
   }
   return out;
 }
@@ -948,11 +963,12 @@ async function checkCmp(d, el) {
     box.querySelectorAll('.crow').forEach(r => r.classList.toggle('miss', missing.includes(r.dataset.k)));
     setTimeout(scrollMiss, 50);
   };
-  const noName = list.find(x => !(x.c.on.name?.n && x.c.n.name.trim()) && !(x.c.on.name?.o && x.c.o.name.trim()));
-  if (noName) {
-    await ask(`${cmpLabel(noName.c, 'name')}還沒勾`, '好');
+  const has = (c, k) => ['n','o'].some(side => c.on[k]?.[side] && String(c[side][k]).trim());
+  const lack = list.flatMap(x => ['name','country'].filter(k => !has(x.c, k)).map(key => ({...x, key})))[0];
+  if (lack) {
+    await ask(`${cmpLabel(lack.c, lack.key)}還沒勾`, '好');
     list.forEach(x => show(x.c));
-    el.querySelector(`[data-cmp="${noName.k}"] [data-k=name]`).scrollIntoView({block:'center', behavior:'smooth'});
+    setTimeout(() => el.querySelector(`[data-cmp="${lack.k}"] [data-k=${lack.key}]`).scrollIntoView({block:'center', behavior:'smooth'}), 60);
     return false;
   }
   if (!list.some(x => cmpMissing(x.c).length)) return true;
@@ -972,7 +988,7 @@ async function saveDraft(n) {
   const bad = all.find(x => !x.owner.savedId && !isMerge(x) && !x.s.name);
   if (bad) throw new Error(bad.s.tab === 'buy' ? '請填品名' : '請填名稱');
   if (!await checkCmp(d, el)) throw new Cancel();
-  const pairId = d.want && new Set(all.map(x => x.s.tab)).size > 1 ? (crypto.randomUUID?.() || String(Date.now() + Math.random())) : '';
+  const pairId = d.pairId || (d.want && new Set(all.map(x => x.s.tab)).size > 1 ? newId() : '');
   // 先決定每一筆要併給誰，避免同一張卡的商品互相比對到
   const plan = all.map(x => ({...x, dup: isMerge(x) ? dups.find(y => y.owner === x.owner).m.old : null}));
   const saved = [];
@@ -988,6 +1004,7 @@ async function saveDraft(n) {
       d.merged = true;
       const r = cmpResult(x.owner.cmp, x.dup, s);
       res = await save(r.body, r.pics, r.cover, true);
+      justMerged.add(res.id);
     } else res = await save(s, x.pics, x.cover);
     saved.push(res);
     x.owner.savedId = res.id;
@@ -1038,17 +1055,31 @@ function draftHtml(d, n) {
   }).join('');
   const merged = new Set(merging(d).map(x => x.owner));
   const allMerged = merged.size && entries(d).every(x => merged.has(x.owner) || x.owner.savedId);
-  const pick = d.want
+  const pick = d.solo ? (drafts.length > 1 ? `<h2>${d.solo === 'shop' ? '店家（購物）' : '商品（待買）'}</h2>` : '')
+    : d.want
     ? `<div class="pick"><label class="chk"><input type="checkbox" data-want="shop" ${d.want.shop ? 'checked' : ''}>購物（存店家）</label><label class="chk"><input type="checkbox" data-want="buy" ${d.want.buy ? 'checked' : ''}>待買（存商品）</label></div>`
     : drafts.length > 1 ? `<label class="chk keep"><input type="checkbox" data-keepd ${d.keep ? 'checked' : ''}>保留（${TABS[d.s.tab].label}：${esc(d.s.name)}）</label>` : '';
   const ok = d.want ? d.want.shop || d.want.buy : d.keep;
+  const oneProduct = d.want?.buy && !d.want.shop;
   return `<div class="box" data-n="${n}">${pick}${dups}
     ${allMerged ? '' : photosHtml(d)}
-    <div class="form"><label>分頁<select name="main">${tabOptions(d.want ? d.main : d.s.tab)}</select></label></div>
-    ${suppHtml}
+    ${d.solo ? '' : `<div class="form"><label>分頁<select name="main">${tabOptions(d.want ? d.main : d.s.tab)}</select></label></div>`}
     <div class="part" ${(d.want && !d.want.shop) || merged.has(d.s) ? 'hidden' : ''}>${d.want?.buy ? '<h2>店家（購物）</h2>' : ''}${formHtml(d.s, {inDraft:true})}</div>
-    ${d.want?.buy ? `<div class="form"><h2>商品（待買）</h2>${d.goods.map((g, k) => merged.has(g) ? `<div hidden>${goodHtml(d)(g, k)}</div>` : goodHtml(d)(g, k)).join('')}<div class="row"><button type="button" class="btn" data-more>＋手動新增漏掉的商品</button></div></div>` : ''}
-    <div class="row"><button class="btn main" data-act="save" ${ok ? '' : 'disabled'}>確認儲存</button><button class="btn" data-act="skip">略過整張</button></div></div>`;
+    ${d.want?.buy ? `<div class="form">${d.want.shop ? '<h2>商品（待買）</h2>' : ''}${d.goods.map((g, k) => merged.has(g) ? `<div hidden>${goodHtml(d)(g, k)}</div>` : goodHtml(d)(g, k)).join('')}</div>` : ''}
+    ${suppHtml}
+    ${d.want?.buy ? '<div class="row"><button type="button" class="btn" data-more>＋手動新增漏掉的商品</button></div>' : ''}
+    <div class="row"><button class="btn main" data-act="save" ${ok ? '' : 'disabled'}>確認儲存</button><button class="btn" data-act="skip">${d.added ? '刪除這個新增' : oneProduct ? '略過這個商品' : '略過整張'}</button></div></div>`;
+}
+const productDraft = (d, g, extra = {}) => ({s: structuredClone({...d.s, byTab:undefined, alt:undefined, cmp:undefined, stale:undefined, savedId:undefined, dupChoice:undefined, sameAs:''}),
+  main:'buy', want:{shop:false, buy:true}, goods:[g], pics: d.pics.map(p => ({...p})), cover:d.cover, picked:d.picked, keep:true,
+  solo:'buy', pairId:d.pairId || '', ...extra});
+/* 一框只放一個商品：多的拆成新的框接在後面 */
+function splitGoods(n) {
+  const d = drafts[n];
+  if (!d.want?.buy || d.goods.length < 2) return;
+  if (!d.pairId && d.want.shop) d.pairId = newId();
+  const rest = d.goods.splice(1);
+  drafts.splice(n + 1, 0, ...rest.map(g => productDraft(d, g)));
 }
 /* 改「分頁」下拉：欄位跟著換，已填的資料帶過去 */
 function switchTab(d, to) {
@@ -1109,7 +1140,7 @@ function draftsPage() {
       bindCmp(box, owner.cmp, () => { keepForms(); const y = scrollY; render(); scrollTo(0, y); });
     });
     el.querySelector('[data-sgo]').onclick = e => busy(e.target, () => supplementDraft(el, d));
-    el.querySelector('[name=main]').onchange = e => { readDraft(el, d); switchTab(d, e.target.value); redrawDrafts2(); };
+    el.querySelector('[name=main]')?.addEventListener('change', e => { keepForms(); switchTab(d, e.target.value); splitGoods(n); redrawDrafts2(); });
     const redrawDrafts2 = () => { const y = scrollY; render(); scrollTo(0, y); };
     el.querySelectorAll('[data-dup]').forEach(r => r.onchange = () => { readDraft(el, d); (r.dataset.dup === 's' ? d.s : d.goods[+r.dataset.dup]).dupChoice = r.value; redrawDrafts2(); });
     el.querySelectorAll('[data-want]').forEach(b => b.onchange = () => {
@@ -1117,15 +1148,12 @@ function draftsPage() {
       d.want[b.dataset.want] = b.checked;
       if (d.want.buy && !d.goods?.length) d.goods = goodsFromShop(d.s);
       if (d.want.shop !== d.want.buy) d.main = d.want.shop ? 'shop' : 'buy';
+      splitGoods(n);
       redrawDrafts2();
     });
     el.querySelectorAll('[data-g]').forEach(box => {
       const k = +box.dataset.g;
-      const act = fn => () => { readDraft(el, d); fn(); redrawDrafts2(); };
-      box.querySelector('[data-unskip]')?.addEventListener('click', act(() => d.goods[k].skip = false));
-      box.querySelector('[data-skipg]')?.addEventListener('click', act(() => d.goods[k].skip = true));
-      box.querySelector('[data-del]')?.addEventListener('click', act(() => d.goods.splice(k, 1)));
-      if (box.classList.contains('skipped')) return;
+      box.querySelector('[data-gsearch]').onclick = () => { readDraft(el, d); open(searchUrl({...d.goods[k], tab:'buy'}), '_blank', 'noopener'); };
       const city = box.querySelector('[data-gf=city]'), quick = box.querySelector('[data-gch]');
       const kind = document.createElement('select');   // bindChain 需要的替身
       kind.innerHTML = `<option></option>${options(Object.keys(CHAINS))}`;
@@ -1140,9 +1168,11 @@ function draftsPage() {
       };
     });
     el.querySelector('[data-more]')?.addEventListener('click', () => {
-      readDraft(el, d);
-      d.goods.push(makeGood({manual:true, country:d.s.country, city:d.s.city, chain:d.s.chain, note: d.s.name ? '購買店家：' + d.s.name : '', sourceUrl:d.s.sourceUrl}));
+      keepForms();
+      const g = makeGood({manual:true, country:d.s.country, city:d.s.city, chain:d.s.chain, note: d.s.name ? '購買店家：' + d.s.name : '', sourceUrl:d.s.sourceUrl});
+      drafts.splice(n + 1, 0, productDraft(d, g, {added:true}));
       redrawDrafts2();
+      view.querySelector(`[data-n="${n + 1}"]`).scrollIntoView({behavior:'smooth'});
     });
     el.querySelector('[data-keepd]')?.addEventListener('change', e => { d.keep = e.target.checked; el.querySelector('[data-act=save]').disabled = !d.keep; });
     el.querySelector('[data-act=skip]').onclick = () => { keepForms(); d.gone = true; if (drafts.every(x => x.gone)) drafts = []; render(); };

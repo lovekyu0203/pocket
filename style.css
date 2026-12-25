@@ -113,3 +113,7 @@ body.hascmp{padding-bottom:110px}body.hascmp #toast{bottom:60px;right:14px}
 .modal{position:fixed;inset:0;background:#0006;z-index:9;display:flex;align-items:center;justify-content:center;padding:24px}
 .modal .box{margin:0;width:100%;max-width:320px;font-size:17px;text-align:center}
 .modal .row{justify-content:center}.modal .btn{min-width:90px}
+
+.pic,.cell,.picbox img,.gallery img,.cpic img{object-fit:contain;background:#f1eadc}
+.editrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer}
+.mergednote{color:var(--accent);font-size:14px;font-weight:700}
