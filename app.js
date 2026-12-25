@@ -785,7 +785,7 @@ async function saveDraft(n) {
       d.merged = true;
       body = merge(x.dup, s);
       const had = picsOf(x.dup).map(id => ({id}));
-      const fresh = had.length && !d.picked ? [] : x.pics;
+      const fresh = had.length && !d.picked ? x.pics.filter(p => p.added) : x.pics;   // 自己加的照片一定帶著
       pics = [...had, ...fresh];
       cover = d.picked && fresh.length ? had.length + x.cover : Math.max(0, picsOf(x.dup).indexOf(x.dup.photoId));
     }
