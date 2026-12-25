@@ -121,3 +121,10 @@ body.hascmp{padding-bottom:110px}body.hascmp #toast{bottom:60px;right:14px}
 .urls{display:flex;flex-direction:column;gap:2px;width:100%;margin-top:4px;font-size:14px}
 a{overflow-wrap:anywhere}
 [data-specbox] input{width:100%}
+
+.filters.stick{position:sticky;z-index:2;background:#efe4d0;margin:-14px -14px 12px;padding:10px 14px;border-bottom:2px solid #d8c9ae;align-items:center}
+.filters.stick .chk{margin-top:0}
+#listbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:12px;max-width:720px;margin:auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:2px solid var(--line);z-index:3}
+#listbar button{flex:1;height:48px;border:2px solid var(--frame);border-radius:16px;font:18px Huninn,system-ui,sans-serif;color:var(--ink)}
+#listbar [data-go=todo]{background:#e89a84}#listbar [data-go=done]{background:#a9d3df}
+body.haslistbar{padding-bottom:100px}body.haslistbar #add{bottom:86px}body.haslistbar #toast{bottom:86px}

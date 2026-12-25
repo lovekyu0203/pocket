@@ -10,6 +10,16 @@ const CARD_CHECK = {food:'吃過了', shop:'去過了', sight:'去過了', hotel
 // 待買可以用通路代替縣市
 const CHANNELS = ['藥妝店','超商','超市','百貨','網購','不限分店','待確認'];
 const cityName = c => String(c || '待確認').trim().replace(/臺/g,'台').replace(/県/g,'縣').replace(/静岡/,'靜岡').replace(/広島/,'廣島').replace(/徳島/,'德島').replace(/鹿児島/,'鹿兒島').replace(/沖縄/,'沖繩');
+/* 日本的城市歸到所屬的都道府縣，城市名放到「區」 */
+const JP_CITY = {札幌:'北海道',函館:'北海道',小樽:'北海道',旭川:'北海道',富良野:'北海道',仙台:'宮城縣',さいたま:'埼玉縣',橫濱:'神奈川縣',横浜:'神奈川縣',川崎:'神奈川縣',相模原:'神奈川縣',鎌倉:'神奈川縣',箱根:'神奈川縣',名古屋:'愛知縣',京都:'京都府',大阪:'大阪府',堺:'大阪府',神戶:'兵庫縣',神戸:'兵庫縣',濱松:'靜岡縣',浜松:'靜岡縣',北九州:'福岡縣',那霸:'沖繩縣',那覇:'沖繩縣',金澤:'石川縣',金沢:'石川縣',輕井澤:'長野縣',軽井沢:'長野縣',松本:'長野縣',別府:'大分縣',日光:'栃木縣',仙臺:'宮城縣',新潟:'新潟縣',岡山:'岡山縣',廣島:'廣島縣',福岡:'福岡縣',熊本:'熊本縣',奈良:'奈良縣',長崎:'長崎縣',鹿兒島:'鹿兒島縣',靜岡:'靜岡縣',千葉:'千葉縣'};
+function fixPlace(s) {
+  if (!s.city || (s.country && s.country !== '日本')) return s;
+  const c = cityName(s.city), base = c.replace(/市$/, ''), pref = JP_CITY[base];
+  // 「京都府」這類本來就是縣名的不在表裡；沒寫「市」又沒標日本的不動
+  if (!pref || (s.country !== '日本' && c === base)) return s;
+  const district = String(s.district || ''), town = c.endsWith('市') ? c : ['箱根','輕井澤','軽井沢'].includes(base) ? base : base + '市';
+  return {...s, city: pref, district: district.startsWith(base) ? district : town + district};
+}
 const cityOf = s => cityName(s.city);
 const CHAINS = {
   超商: {台灣:['7-11','全家','萊爾富','其他'], 日本:['7-11','FamilyMart','Lawson','Seicomart','其他']},
@@ -28,12 +38,12 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
 let cfg = store.get('cfg', {url:'', pass:''});
-let data = store.get('data', []);
+let data = store.get('data', []).map(fixPlace);
 let trips = store.get('trips', []);
 const justMerged = new Set();
 let drafts = [];     // 確認頁上的每一筆
 let failures = [];   // 沒辨識成功、可重試的
-const noFilter = () => ({district:'', area:'', type:'', trip:'', todo:false});
+const noFilter = () => ({district:'', area:'', type:'', trip:'', all:true});
 let addFrom = null;    // 按「＋」之前的畫面
 let state = {page:'home', tab:'food', country:'', city:'', chain:'', limited:false, id:'', key:'', from:'', f:noFilter()};
 let doneLast = store.get('doneLast', false);
@@ -63,7 +73,7 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 async function refresh() {
   const res = await api('list');
   if (!(res.v >= 7)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
-  data = res.stores; trips = res.trips;
+  data = res.stores.map(fixPlace); trips = res.trips;
   store.set('data', data); store.set('trips', trips);
   if (state.page !== 'drafts') render();   // 不蓋掉正在填的內容
 }
@@ -167,8 +177,10 @@ function render() {
   $('#add').hidden = !['home','list'].includes(state.page);
   document.body.classList.remove('hasbar', 'hascmp');
   $('#cmpbar')?.remove();
+  $('#listbar')?.remove();
+  document.body.classList.remove('haslistbar');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
-  $('#title').textContent = {home:'口袋名單', list: state.limited ? '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
+  $('#title').textContent = {home:'口袋名單', list: state.limited ? state.country + '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
   ({home, chains, list, group, trip: tripPage, detail, add, drafts: draftsPage, settings})[state.page]();
 }
 
@@ -213,6 +225,8 @@ const doneSection = (tab, list) => {
   return done.length ? `<div class="divider">${TABS[tab].verb}過了</div><div class="grid">${groupsOf(done).map(g => blockHtml(g.key, g.list.sort(byNew))).join('')}</div>` : '';
 };
 
+const COUNTRY_ALIAS = {臺灣:'台灣',南韓:'韓國',中國大陸:'中國',大陸:'中國',美利堅合眾國:'美國',澳大利亞:'澳洲',紐西蘭島:'紐西蘭',意大利:'義大利',馬爾代夫:'馬爾地夫'};
+const countryKey = c => COUNTRY_ALIAS[c] || c;
 function home() {
   if (state.tab === 'trips') return tripsHome();
   const tab = state.tab, T = TABS[tab];
@@ -222,8 +236,10 @@ function home() {
   const rank = c => c === '台灣' ? 0 : c === '日本' ? 1 : 2;
   const countries = uniq(mine.filter(s => !s.limited).map(s => s.country || '其他')).sort((a, b) => rank(a) - rank(b));
   const tile = (name, sub, attrs, shape) => `<button class="tile" ${attrs}>${shape ? `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${shape}"/></svg>` : ''}<span>${esc(name)}</span><small>${esc(sub)}</small></button>`;
-  let html = countries.length ? `<div class="chips">${countries.map((c, n) => `<button class="chip" data-jump="${n}">${esc(c)}</button>`).join('')}</div>` : '';
-  if (lim.length) html += `<div class="tiles">${tile('限時活動', lim.filter(s => !expired(s)).length + ' 個', 'data-limited="1"')}</div>`;
+  let html = mine.some(s => s.visited) ? `<div class="filters">${doneToggle(tab)}</div>` : '';
+  html += countries.length ? `<div class="chips">${countries.map((c, n) => `<button class="chip" data-jump="${n}">${esc(c)}</button>`).join('')}</div>` : '';
+  const limCountries = uniq(lim.map(s => s.country || '其他')).sort((a, b) => rank(a) - rank(b));
+  if (lim.length) html += `<div class="tiles">${limCountries.map(c => tile(c + '限時', lim.filter(s => (s.country || '其他') === c && !expired(s)).length + ' 個', `data-limited="${esc(c)}"`, COUNTRY_SHAPES[countryKey(c)])).join('')}</div>`;
   const order = c => CHANNELS.indexOf(c);   // 縣市在前（-1），通路和待確認排最後
   html += countries.map((c, n) => {
     const here = mine.filter(s => (s.country || '其他') === c && !s.limited);
@@ -231,11 +247,11 @@ function home() {
     return `<section id="sec${n}"><h2>${esc(c)}</h2><div class="tiles">` + cities.map(city =>
       tile(city, `${here.filter(s => cityOf(s) === city).length} ${T.unit}`, `data-country="${esc(c)}" data-city="${esc(city)}"`, SHAPES[city])).join('') + '</div></section>';
   }).join('');
-  if (mine.some(s => s.visited)) html += `<div class="filters" style="margin-top:18px">${doneToggle(tab)}</div>` + (doneLast ? doneSection(tab, mine) : '');
+  if (doneLast && mine.some(s => s.visited)) html += doneSection(tab, mine);
   view.innerHTML = html;
   view.querySelectorAll('[data-city]').forEach(b => b.onclick = () => go({page: CHAINS[b.dataset.city] ? 'chains' : 'list', limited:false, country:b.dataset.country, city:b.dataset.city, chain:'', f:noFilter()}));
   view.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => $('#sec' + b.dataset.jump).scrollIntoView({behavior:'smooth'}));
-  view.querySelector('[data-limited]')?.addEventListener('click', () => go({page:'list', limited:true, chain:'', f:noFilter()}));
+  view.querySelectorAll('[data-limited]').forEach(b => b.onclick = () => go({page:'list', limited:true, country:b.dataset.limited, chain:'', f:noFilter()}));
   bindCards();
 }
 
@@ -249,32 +265,49 @@ function chains() {
 }
 
 /* 某個縣市（或限時活動）裡的全部資料 */
-const scope = () => data.filter(s => s.tab === state.tab && (state.limited ? s.limited : !s.limited && (s.country || '其他') === state.country && cityOf(s) === state.city && (!state.chain || chainOf(s) === state.chain)));
+const scope = () => data.filter(s => s.tab === state.tab && (state.limited ? s.limited && (s.country || '其他') === state.country : !s.limited && (s.country || '其他') === state.country && cityOf(s) === state.city && (!state.chain || chainOf(s) === state.chain)));
 function filtered() {
   const f = state.f;
   return scope().filter(s => (!f.district || s.district === f.district) && (!f.area || s.area === f.area) && (!f.type || s.categories.includes(f.type))
-    && (!f.todo || !s.visited) && (!f.trip || doneDates(s).some(d => keyOf(d) === 't:' + f.trip))).sort(byNew);
+    && (!f.trip || doneDates(s).some(d => keyOf(d) === 't:' + f.trip))).sort(byNew);
 }
 function list() {
   const tab = state.tab, T = TABS[tab], base = scope(), f = state.f;
   const inDistrict = base.filter(s => !f.district || s.district === f.district);
   const shown = filtered();
-  const split = doneLast && !f.trip;
+  const split = !f.all && !f.trip;
   const top = split ? shown.filter(s => !s.visited) : shown;
-  view.innerHTML = `<div class="filters">
+  view.innerHTML = `<div class="filters stick">
     <select data-f="district">${options(uniq(base.map(s => s.district)), f.district, '全部區域')}</select>
     <select data-f="area">${options(uniq(inDistrict.map(s => s.area)), f.area, '全部商圈')}</select>
     <select data-f="type">${options(uniq(inDistrict.flatMap(s => s.categories)), f.type, '全部類型')}</select>
     ${trips.length ? `<select data-f="trip"><option value="">全部旅程</option>${trips.map(t => `<option value="${esc(t.id)}" ${f.trip === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
-    <label class="chk"><input type="checkbox" data-f="todo" ${f.todo ? 'checked' : ''}>${T.todo}</label>${doneToggle(tab)}</div>
-    ${gridHtml(top)}${split ? doneSection(tab, shown) : ''}
+    <label class="chk"><input type="checkbox" data-f="all" ${f.all ? 'checked' : ''}>看全部</label></div>
+    ${split && shown.length && !top.length ? '<p>沒有未完成的。</p>' : ''}${gridHtml(top)}${split ? doneSection(tab, shown) : ''}
     ${shown.length ? '' : '<p>沒有符合的資料。</p>'}`;
   view.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
     state.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.f === 'district') state.f.area = state.f.type = '';
     list();
   });
+  listBar();
   bindCards();
+}
+/* 清單頁底部的兩顆固定按鈕 */
+function listBar() {
+  $('#listbar')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div id="listbar"><button type="button" data-go="todo">未完成</button><button type="button" data-go="done">已完成</button></div>');
+  document.body.classList.add('haslistbar');
+  const head = $('header').offsetHeight, filters = view.querySelector('.filters.stick');
+  filters.style.top = head + 'px';
+  document.querySelectorAll('#listbar button').forEach(b => b.onclick = () => {
+    state.f.all = false; state.f.trip = ''; list();
+    if (b.dataset.go === 'todo') return scrollTo({top:0, behavior:'smooth'});
+    const mark = view.querySelector('.divider');
+    if (!mark) return toast('這裡還沒有已完成的');
+    mark.style.scrollMarginTop = head + view.querySelector('.filters.stick').offsetHeight + 8 + 'px';
+    mark.scrollIntoView({behavior:'smooth', block:'start'});
+  });
 }
 /* 點進大方格：沿用來源頁面的範圍和篩選 */
 function group() {
@@ -501,6 +534,7 @@ function bindPhotos(root, h) {
 
 async function save(s, pics, cover = 0, bump = false) {
   const {byTab, alt, pics: _p, cover: _c, picked, dupChoice, sameAs, photo, skip, manual, cmp, stale, savedId, specific, ...clean} = s;
+  if (clean.city) Object.assign(clean, fixPlace(clean));
   const body = {store: clean};
   if (bump) body.bump = true;
   if (pics) {
@@ -526,6 +560,7 @@ function fromAI(r) {
     categories: (r.categories || []).filter(c => c && (tab === 'food' || typesOf(tab).includes(c))),
     items: (r.items || []).filter(Boolean).map(x => typeof x === 'string' ? {name:x, ja:'', done:false} : {name:String(x.name || x.ja || ''), ja: x.ja && x.ja !== x.name ? String(x.ja) : '', done:false}).filter(x => x.name)};
   s.city = cityName(s.city);
+  Object.assign(s, fixPlace(s));
   s.chain = CHAINS[s.city] ? r.chain || '其他' : '';
   if (!s.limited) s.startDate = s.endDate = '';
   delete s.photoBox; delete s.id;
