@@ -1,4 +1,4 @@
-const SHELL = 'shell-v6.1';
+const SHELL = 'shell-v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'shapes.js', 'cover.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
@@ -11,7 +11,7 @@ self.addEventListener('fetch', e => {
       const c = await caches.open('shared');
       for (const k of await c.keys()) await c.delete(k);
       let i = 0;
-      for (const f of form.getAll('images')) await c.put('file' + i++, new Response(f));
+      for (const f of form.getAll('images')) await c.put('file' + i++, new Response(f, {headers:{'Content-Type':f.type, 'x-name':encodeURIComponent(f.name || '')}}));
       const text = ['title', 'text', 'url'].map(k => form.get(k)).filter(Boolean).join('\n');
       if (text) await c.put('text', new Response(text));
       return Response.redirect('./?shared=1', 303);

@@ -62,7 +62,7 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 6)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 7)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores; trips = res.trips;
   store.set('data', data); store.set('trips', trips);
   if (state.page !== 'drafts') render();   // 不蓋掉正在填的內容
@@ -321,8 +321,31 @@ function tripPage() {
 }
 
 const words = list => list.filter(x => x && x !== '待確認' && x !== '不限分店').join(' ');
-const mapsUrl = s => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(words([s.nameLocal || s.name, s.address || s.district || s.city]));
-const searchUrl = s => 'https://www.google.com/search?q=' + encodeURIComponent(words(s.tab === 'buy' ? [...new Set([s.nameLocal, s.name])] : [s.nameLocal || s.name, s.district || s.city]));
+const mapsUrl = s => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(words(s.tab === 'buy' && (s.storeName || s.address) ? [s.storeName, s.address || s.city] : [s.nameLocal || s.name, s.address || s.district || s.city]));
+const searchUrl = s => {
+  const place = s.district || s.city;
+  return 'https://www.google.com/search?q=' + encodeURIComponent(words(s.tab === 'buy' ? [s.nameLocal || s.name, '功效'] : [s.nameLocal || s.name, CHANNELS.includes(place) ? '' : place, '地址']));
+};
+/* 文字裡的網址變成可以點的連結 */
+const URL_RE = /((?:https?:\/\/|www\.)[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]+)/g;
+const hrefOf = u => /^www\./i.test(u) ? 'https://' + u : u;
+const linkHtml = u => `<a href="${esc(hrefOf(u))}" target="_blank" rel="noopener">${esc(u)}</a>`;
+const linkify = text => String(text ?? '').split(URL_RE).map((part, i) => i % 2 ? linkHtml(part) : esc(part)).join('');
+/* 輸入框裡的字點不到，所以在欄位下方列出連結 */
+function fieldLinks() {
+  view.querySelectorAll('textarea, input:not([type]), input[type=text]').forEach(el => {
+    if (el.matches('#url, #to, [data-stext]')) return;
+    const urls = [...new Set(el.value.match(URL_RE) || [])];
+    let box = el.nextElementSibling?.classList.contains('urls') ? el.nextElementSibling : null;
+    if ((box?.dataset.u || '') === urls.join(' ')) return;
+    if (!urls.length) return box.remove();
+    if (!box) { box = document.createElement('div'); box.className = 'urls'; el.after(box); }
+    box.dataset.u = urls.join(' ');
+    box.innerHTML = urls.map(linkHtml).join('');
+  });
+}
+new MutationObserver(fieldLinks).observe(view, {childList:true, subtree:true});
+view.addEventListener('input', fieldLinks);
 
 const ALT_LABEL = {address:'地址', hours:'營業時間', restHours:'休息時間', phone:'電話', ticket:'門票價格'};
 /* 補充資料跟原本不一樣時：上下兩條讓使用者勾 */
@@ -336,15 +359,21 @@ function formHtml(s, opt = {}) {
   const inp = (k, label) => s.alt?.[k] ? altHtml(k, s.alt[k]) : `<label>${label}<input name="${k}" value="${esc(s[k])}"></label>`;
   const kind = CHAINS[cityName(s.city)] ? cityName(s.city) : '';
   const store = ['food','shop','buy'].includes(s.tab);
+  const buy = s.tab === 'buy', specific = buy && (s.specific ?? !!(s.storeName || s.address));
+  const spot = (k, label) => !buy || s[k] || s.alt?.[k] ? inp(k, label) : '';
+  const tools = `<a class="btn" target="_blank" rel="noopener" data-act="maps">開 Maps</a>`;
+  const paste = '<button type="button" class="btn" data-act="paste">貼上地址</button>';
+  const searchBtn = '<a class="btn" target="_blank" rel="noopener" data-act="search">上網查</a>';
   return `<div class="form">
   ${opt.inDraft ? '' : `<label>分頁<select name="tab">${tabOptions(s.tab)}</select></label>`}
-  ${inp('name', T.name)}${inp('nameLocal','原名')}${inp('country','國家')}${inp('city','縣市／都道府縣')}
+  ${inp('name', T.name)}${inp('nameLocal','原名')}${buy ? inp('price','價格') : ''}${inp('country','國家')}${inp('city','縣市／都道府縣')}
+  ${buy ? `<label>快速選通路<select data-specsel><option value="">選通路…</option>${options([...CHANNELS, '特定店家'], specific ? '特定店家' : s.city)}</select></label>
+  <div data-specbox ${specific ? '' : 'hidden'}>${inp('storeName','店名')}${inp('address','地址')}<div class="row">${tools}${paste}</div></div>` : ''}
   ${store ? `<label>超商／超市<select data-kind><option value="">不是</option>${options(Object.keys(CHAINS), kind)}</select></label>
   <label data-chainrow ${kind ? '' : 'hidden'}>通路<select name="chain">${chainOptions(kind, s.country, s.chain)}</select></label>` : ''}
-  ${inp('district','區／鄉鎮市')}${inp('area','商圈')}
-  ${inp('address','地址')}
-  <div class="row"><a class="btn" target="_blank" rel="noopener" data-act="maps">開 Maps</a><a class="btn" target="_blank" rel="noopener" data-act="search">上網查</a><button type="button" class="btn" data-act="paste">貼上地址</button></div>
-  ${inp('hours','營業時間')}${inp('restHours','休息時間')}${s.tab === 'sight' ? inp('ticket','門票價格') : ''}${inp('phone','電話')}
+  ${spot('district','區／鄉鎮市')}${spot('area','商圈')}
+  ${buy ? `<div class="row">${searchBtn}</div>` : `${inp('address','地址')}<div class="row">${tools}${searchBtn}${paste}</div>`}
+  ${spot('hours','營業時間')}${spot('restHours','休息時間')}${s.tab === 'sight' ? inp('ticket','門票價格') : ''}${spot('phone','電話')}
   <label>類型（可複選）</label><div class="cats">${all.map(c => catHtml(c, (s.categories || []).includes(c))).join('')}</div>
   <div class="row"><input name="newType" placeholder="新增類型"><button type="button" class="btn" data-act="addType">加入</button></div>
   <label>${T.items}（一行一個；原文放在｜後面）<textarea name="items" rows="4">${esc((s.items || []).map(i => i.ja ? `${i.name}｜${i.ja}` : i.name).join('\n'))}</textarea></label>
@@ -375,11 +404,13 @@ const catHtml = (c, on) => `<label class="chk"><input type="checkbox" name="cat"
 /* 畫面上沒有的欄位（例如非景點的門票）保留原值 */
 function readForm(el, old) {
   const s = {};
-  for (const k of ['tab','name','nameLocal','country','city','chain','district','area','address','hours','restHours','ticket','phone','endDate','startDate','note']) {
+  for (const k of ['tab','name','nameLocal','price','storeName','country','city','chain','district','area','address','hours','restHours','ticket','phone','endDate','startDate','note']) {
     const i = el.querySelector(`[name="${k}"]`);
     if (i) s[k] = i.value.trim();
   }
   if (s.chain !== undefined && !CHAINS[cityName(s.city)]) s.chain = '';
+  const spec = el.querySelector('[data-specsel]');
+  if (spec) s.specific = spec.value === '特定店家';
   el.querySelectorAll('[data-alt]').forEach(box => {
     const k = box.dataset.alt;
     const rows = [...box.querySelectorAll('.altrow')].map(r => ({v: r.querySelector('[data-v]').value.trim(), on: r.querySelector('[data-on]').checked}));
@@ -392,6 +423,7 @@ function readForm(el, old) {
     const was = (old.items || []).find(i => i.name === name);
     return {name, ja: ja.join(' '), done: !!was?.done, date: was?.date || ''};
   });
+  if (s.specific === false) s.storeName = s.address = '';
   s.limited = el.querySelector('[name=limited]').checked;
   if (el.querySelector('[name=startNow]').checked) s.startDate = 'now';
   if (!s.limited) s.startDate = s.endDate = '';
@@ -399,6 +431,18 @@ function readForm(el, old) {
 }
 /* 用真的連結開新分頁（有些瀏覽器會擋程式開窗）；網址在點下去時照目前輸入更新 */
 function liveLink(a, url) { const set = () => a.href = url(); set(); a.onpointerdown = set; a.onclick = () => { set(); keepDrafts(); }; }
+/* 快速選通路：選「特定店家」才出現店名和地址，縣市欄改填縣市 */
+function bindSpec(box, sel, city, specBox) {
+  if (!sel) return;
+  sel.onchange = () => {
+    const on = sel.value === '特定店家';
+    specBox.hidden = !on;
+    if (on && CHANNELS.includes(cityName(city.value))) city.value = '';
+    else if (!on && sel.value) city.value = sel.value;
+    city.placeholder = on ? '填縣市，例：台北市' : '';
+    city.dispatchEvent(new Event('change'));
+  };
+}
 function bindForm(el, model) {
   const now = () => ({...model, ...readForm(el, model)});
   liveLink(el.querySelector('[data-act=maps]'), () => mapsUrl(now()));
@@ -420,6 +464,7 @@ function bindForm(el, model) {
   el.querySelector('[name=startNow]').onchange = e => el.querySelector('[data-start]').hidden = e.target.checked;
   const kindSel = el.querySelector('[data-kind]');
   if (kindSel) bindChain(el, kindSel, el.querySelector('[name=city]'), el.querySelector('[name=country]'), el.querySelector('[name=chain]'), el.querySelector('[data-chainrow]'));
+  bindSpec(el, el.querySelector('[data-specsel]'), el.querySelector('[name=city]'), el.querySelector('[data-specbox]'));
   const tabSel = el.querySelector('[name=tab]');
   if (tabSel) tabSel.onchange = () => {
     const from = model.tab;
@@ -455,7 +500,7 @@ function bindPhotos(root, h) {
 }
 
 async function save(s, pics, cover = 0, bump = false) {
-  const {byTab, alt, pics: _p, cover: _c, picked, dupChoice, sameAs, photo, skip, manual, cmp, stale, savedId, ...clean} = s;
+  const {byTab, alt, pics: _p, cover: _c, picked, dupChoice, sameAs, photo, skip, manual, cmp, stale, savedId, specific, ...clean} = s;
   const body = {store: clean};
   if (bump) body.bump = true;
   if (pics) {
@@ -499,7 +544,7 @@ async function readSupplement(box, name) {
     progress(`AI 讀補充資料 ${i + 1}/${jobs.length}`);
     try {
       const img = jobs[i].file ? await loadImage(jobs[i].file) : null;
-      const found = await api('analyze', {image: img && toJpeg(img, 1600), text: jobs[i].text || '', types: typeMap(), supplement: name});
+      const found = await api('analyze', {image: img && toJpeg(img, 1600), fileName: jobs[i].file?.name || '', text: jobs[i].text || '', types: typeMap(), supplement: name});
       const full = img ? toJpeg(img, 1200) : null;
       if (!found.length) throw new Error('AI 沒有讀到相關資料');
       found.forEach((r, n) => out.push({s: fromAI(r), photo: n === 0 ? full : null, first: n === 0}));
@@ -512,9 +557,12 @@ async function readSupplement(box, name) {
 }
 /* 把補充資料併進目前內容：空的直接填，清單接在後面，地址／時間不同就兩條讓使用者勾 */
 function mergeInfo(m, r) {
-  for (const k of ['nameLocal','area','district','country','sourceUrl']) if (!m[k] && r[k]) m[k] = r[k];
+  for (const k of ['nameLocal','area','district','country','sourceUrl','price','storeName']) if (!m[k] && r[k]) m[k] = r[k];
+  const good = 'specific' in m;   // 商品框：地址沒有兩條可選，空的才填
+  if (good && !m.address && r.address) m.address = r.address;
+  if (good && (m.storeName || m.address)) m.specific = true;
   if ((!m.city || m.city === '待確認') && r.city && r.city !== '待確認') { m.city = r.city; m.chain = r.chain; }
-  for (const k of Object.keys(ALT_LABEL)) {
+  for (const k of good ? [] : Object.keys(ALT_LABEL)) {
     const v = String(r[k] || '').trim(), rows = m.alt?.[k];
     if (!v) continue;
     if (rows) { if (!rows.some(x => x.v === v)) rows.push({v, on:false}); }
@@ -536,7 +584,7 @@ function detail() {
   const T = TABS[s.tab];
   const checkable = !!T.check;
   const items = !s.items.length ? '' : `<h2>${T.items}${checkable ? `（打勾＝${T.check}）` : ''}</h2>` + s.items.map((i, n) => {
-    const text = `${esc(i.name)}${i.ja ? `<small>（${esc(i.ja)}）</small>` : ''}`;
+    const text = `${linkify(i.name)}${i.ja ? `<small>（${linkify(i.ja)}）</small>` : ''}`;
     if (!checkable) return `<p class="line">・${text}</p>`;
     return `<div class="itemrow"><label class="chk"><input type="checkbox" data-item="${n}" ${i.done ? 'checked' : ''}><span>${text}</span></label>${i.done ? `<input type="date" data-idate="${n}" value="${esc(i.date)}">` : ''}</div>`;
   }).join('');
@@ -545,9 +593,9 @@ function detail() {
   view.innerHTML = `${state.added ? doneBar() : ''}<div class="box"><div class="hero">${s.photoId ? pic(s) : ''}${s.visited && s.photoId ? '<span class="stamp">済</span>' : ''}</div>
     ${picsOf(s).length > 1 ? `<div class="gallery">${picsOf(s).map(id => `<img alt="照片" data-photo="${esc(id)}">`).join('')}</div>` : ''}
     <h3>${esc(s.name)}${s.visited ? ` <span class="badge">${T.doneText}${s.visitedDate ? ' ' + slash(s.visitedDate) : ''}</span>` : ''}${expired(s) ? ' <span class="tag">已結束</span>' : ''}</h3>
-    ${s.nameLocal ? `<p>${esc(s.nameLocal)}</p>` : ''}${s.limited ? `<p>⏳ ${esc(limitText(s))}</p>` : ''}
-    <p>📍 ${esc(s.address || '尚無地址')}<br>🕒 ${esc(s.hours || '尚無營業時間')}${s.restHours ? `<br>💤 休息：${esc(s.restHours)}` : ''}${s.tab === 'sight' && s.ticket ? `<br>🎫 ${esc(s.ticket)}` : ''}${s.phone ? `<br>📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : ''}</p>
-    ${s.note ? `<p class="note">${esc(s.note)}</p>` : ''}
+    ${s.nameLocal ? `<p>${linkify(s.nameLocal)}</p>` : ''}${s.tab === 'buy' && s.price ? `<p>💰 ${linkify(s.price)}</p>` : ''}${s.limited ? `<p>⏳ ${esc(limitText(s))}</p>` : ''}
+    <p>${s.tab === 'buy' ? [s.storeName && '🏬 ' + linkify(s.storeName), s.address && '📍 ' + linkify(s.address), s.hours && '🕒 ' + linkify(s.hours)].filter(Boolean).join('<br>') : `📍 ${linkify(s.address || '尚無地址')}<br>🕒 ${linkify(s.hours || '尚無營業時間')}`}${s.restHours ? `<br>💤 休息：${linkify(s.restHours)}` : ''}${s.tab === 'sight' && s.ticket ? `<br>🎫 ${esc(s.ticket)}` : ''}${s.phone ? `<br>📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : ''}</p>
+    ${s.note ? `<p class="note">${linkify(s.note)}</p>` : ''}
     <div class="itemrow"><label class="chk"><input type="checkbox" id="visited" ${s.visited ? 'checked' : ''}>${CARD_CHECK[s.tab]}</label>${s.visited ? `<input type="date" id="vdate" value="${esc(s.visitedDate)}">` : ''}</div>
     ${items}
     <div class="row"><a class="btn main" target="_blank" rel="noopener" href="${esc(mapsUrl(s))}">Google Maps</a><a class="btn" target="_blank" rel="noopener" href="${esc(searchUrl(s))}">上網查</a>
@@ -655,11 +703,12 @@ const channelNote = n => /^購買店家[：:]\s*(藥妝店?|超商|便利商店|
 function makeGood(x = {}) {
   const city = cityName(x.city || '不限分店');
   return {skip:false, manual:!!x.manual, name:x.name || '', nameLocal:x.nameLocal || '', country:x.country || '台灣', city, chain: CHAINS[city] ? x.chain || '其他' : '', district:x.district || '',
+    price:x.price || '', storeName:x.storeName || '', address:x.address || '', specific:!!(x.specific || x.storeName || x.address),
     categories:x.categories || [], items:x.items || [], note: channelNote(x.note) ? '' : x.note || '',
     limited:!!x.limited, startDate:x.startDate || '', endDate:x.endDate || '', sourceUrl:x.sourceUrl || '', sameAs:x.sameAs || '', photo:x.photo || null};
 }
 function goodsFromShop(s) {
-  const base = {country:s.country, city:s.city, chain:s.chain, district:s.district, note: s.name ? '購買店家：' + s.name : '', limited:s.limited, startDate:s.startDate, endDate:s.endDate, sourceUrl:s.sourceUrl};
+  const base = {country:s.country, city:s.city, chain:s.chain, district:s.district, storeName:s.name || '', address:s.address || '', limited:s.limited, startDate:s.startDate, endDate:s.endDate, sourceUrl:s.sourceUrl};
   return s.items.length ? s.items.map(i => makeGood({...base, name:i.name, nameLocal:i.ja})) : [makeGood(base)];
 }
 const picList = (...b64s) => [...new Set(b64s.filter(Boolean))].map(b64 => ({b64}));
@@ -667,7 +716,7 @@ function makeDraft(s, pics = [], goods = null) {
   if (!shopping(s.tab)) return {s, pics, cover:0, keep:true};
   const main = s.tab;
   if (main === 'buy' && !goods) goods = [makeGood(s)];
-  if (main === 'buy') s = {...blank(), tab:'shop', country:s.country, city: CHANNELS.includes(cityName(s.city)) && !CHAINS[cityName(s.city)] ? '待確認' : s.city, chain:s.chain,
+  if (main === 'buy') s = {...blank(), tab:'shop', name: goods[0]?.storeName || '', address: goods[0]?.address || '', country:s.country, city: CHANNELS.includes(cityName(s.city)) && !CHAINS[cityName(s.city)] ? '待確認' : s.city, chain:s.chain,
     items: goods.map(g => ({name:g.name, ja:g.nameLocal, done:false})).filter(i => i.name), limited:!!s.limited, startDate:s.startDate || '', endDate:s.endDate || '', sourceUrl:s.sourceUrl || ''};
   return {s: {...s, tab:'shop'}, main, want:{shop: main === 'shop', buy: main === 'buy'}, goods, pics, cover:0, keep:true};
 }
@@ -683,7 +732,7 @@ async function analyze(jobs) {
       let img = null;
       try {
         img = job.file ? await loadImage(job.file) : null;
-        const found = await api('analyze', {image: img && toJpeg(img, 1600), text: job.text || '', types: typeMap(), existing: existingList()});
+        const found = await api('analyze', {image: img && toJpeg(img, 1600), fileName: job.file?.name || '', text: job.text || '', types: typeMap(), existing: existingList()});
         if (!found.length) throw new Error('AI 沒有找到店家或商品');
         const full = img ? toJpeg(img, 1200) : null;   // 封面用完整原圖，裁切圖只當第二張
         const list = found.map(r => ({s: fromAI(r), crop: img && r.photoBox ? toJpeg(img, 700, r.photoBox) : null}));
@@ -727,14 +776,18 @@ function matchOf(s) {
   const guess = s.sameAs && data.find(x => x.id === s.sameAs && x.tab === s.tab);
   return guess ? {old:guess, exact:false} : null;
 }
+const specHtml = g => `<label>快速選通路<select data-gch><option value="">選通路…</option>${options([...CHANNELS, '特定店家'], g.specific ? '特定店家' : g.city)}</select></label>
+  <div data-specbox ${g.specific ? '' : 'hidden'}><label>店名<input data-gf="storeName" value="${esc(g.storeName)}"></label><label>地址<input data-gf="address" value="${esc(g.address)}"></label>
+  <div class="row"><a class="btn" target="_blank" rel="noopener" data-gmaps>開 Maps</a></div></div>`;
 const goodHtml = d => (g, k) => g.skip
   ? ''
   : `<div class="good" data-g="${k}">
   <label>品名<input data-gf="name" value="${esc(g.name)}"></label><label>原名<input data-gf="nameLocal" value="${esc(g.nameLocal)}"></label>
   <div class="row"><a class="btn" target="_blank" rel="noopener" data-gsearch>上網查</a></div>
+  <label>價格<input data-gf="price" value="${esc(g.price)}"></label>
   <label>國家<input data-gf="country" value="${esc(g.country)}"></label>
   <label>哪裡買（縣市或通路）<input data-gf="city" value="${esc(g.city)}"></label>
-  <label>快速選通路<select data-gch><option value="">選通路…</option>${options(CHANNELS, g.city)}</select></label>
+  ${specHtml(g)}
   <label data-chainrow ${CHAINS[g.city] ? '' : 'hidden'}>哪一家<select data-gf="chain">${chainOptions(g.city, g.country, g.chain)}</select></label>
   <label>類型（可複選）</label><div class="cats">${[...new Set([...typesOf('buy'), ...g.categories])].map(c => `<label class="chk"><input type="checkbox" data-gcat value="${esc(c)}" ${g.categories.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}</div>
   <div class="row"><input data-gnew placeholder="新增類型"><button type="button" class="btn" data-gadd>加入</button></div>
@@ -744,7 +797,9 @@ const goodHtml = d => (g, k) => g.skip
 function readGoods(el, d) {
   el.querySelectorAll('[data-g]:not(.skipped)').forEach(box => {
     const g = d.goods[+box.dataset.g];
-    for (const k of ['name','nameLocal','country','city','chain']) g[k] = box.querySelector(`[data-gf=${k}]`).value.trim();
+    for (const k of ['name','nameLocal','price','country','city','chain','storeName','address']) g[k] = box.querySelector(`[data-gf=${k}]`).value.trim();
+    g.specific = box.querySelector('[data-gch]').value === '特定店家';
+    if (!g.specific) g.storeName = g.address = '';
     if (!CHAINS[cityName(g.city)]) g.chain = '';
     g.categories = [...box.querySelectorAll('[data-gcat]:checked')].map(i => i.value);
     const lines = box.querySelector('[data-gf=memo]').value.split('\n').map(x => x.trim()).filter(Boolean);
@@ -753,13 +808,13 @@ function readGoods(el, d) {
   });
 }
 /* ---------- 合併：新舊左右比對 ---------- */
-const CMP_LABEL = {photos:'照片', name:'名稱', nameLocal:'原名', country:'國家', city:'縣市／通路', chain:'哪一家', district:'區／鄉鎮市', area:'商圈', address:'地址', hours:'營業時間', restHours:'休息時間', ticket:'門票價格', phone:'電話', categories:'類型', items:'', note:'備註', limited:'限時活動'};
-const cmpKeys = tab => tab === 'buy' ? ['photos','name','nameLocal','country','city','chain','categories','items','limited']
+const CMP_LABEL = {photos:'照片', name:'名稱', nameLocal:'原名', country:'國家', city:'縣市／通路', chain:'哪一家', price:'價格', storeName:'店名', district:'區／鄉鎮市', area:'商圈', address:'地址', hours:'營業時間', restHours:'休息時間', ticket:'門票價格', phone:'電話', categories:'類型', items:'', note:'備註', limited:'限時活動'};
+const cmpKeys = tab => tab === 'buy' ? ['photos','name','nameLocal','price','country','city','chain','storeName','address','categories','items','limited']
   : ['photos','name','nameLocal','country','city','chain','district','area','address','hours','restHours',...(tab === 'sight' ? ['ticket'] : []),'phone','categories','items','note','limited'];
 const itemLines = items => (items || []).map(i => i.ja ? `${i.name}｜${i.ja}` : i.name);
 function cmpValues(s, pics) {
   const v = {pics: pics.map(p => ({...p, on:false})), categories: (s.categories || []).map(c => ({v:c, on:false}))};
-  for (const k of ['name','nameLocal','country','city','district','area','address','hours','restHours','ticket','phone','note'])
+  for (const k of ['name','nameLocal','price','storeName','country','city','district','area','address','hours','restHours','ticket','phone','note'])
     v[k] = s.alt?.[k] ? uniq(s.alt[k].map(r => r.v)).join(' ／ ') : String(s[k] || '');
   v.chain = CHAINS[cityName(s.city)] ? s.chain || '' : '';
   v.items = itemLines(s.items).join('\n');
@@ -793,7 +848,7 @@ const cmpPicked = (c, k) => k === 'photos' ? [...c.n.pics, ...c.o.pics].some(p =
   : k === 'categories' ? [...c.n.categories, ...c.o.categories].some(t => t.on)
   : !!(c.on[k]?.n || c.on[k]?.o);
 const cmpMissing = c => cmpKeys(c.tab).filter(k => cmpHas(c, k) && !cmpPicked(c, k));
-const cmpShown = (c, k) => k === 'chain' ? !!(CHAINS[cityName(c.n.city)] || CHAINS[cityName(c.o.city)]) : k === 'limited' ? cmpHas(c, k) : k === 'categories' ? cmpHas(c, k) : true;
+const cmpShown = (c, k) => k === 'storeName' || (k === 'address' && c.tab === 'buy') ? cmpHas(c, k) : k === 'chain' ? !!(CHAINS[cityName(c.n.city)] || CHAINS[cityName(c.o.city)]) : k === 'limited' ? cmpHas(c, k) : k === 'categories' ? cmpHas(c, k) : true;
 const cmpLabel = (c, k) => k === 'items' ? (c.tab === 'buy' ? '原因與備註' : TABS[c.tab].items) : k === 'name' ? TABS[c.tab].name : CMP_LABEL[k];
 
 function cmpCell(c, k, side) {
@@ -818,7 +873,7 @@ function cmpCell(c, k, side) {
 }
 function cmpHtml(c, ek) {
   const miss = c.flag ? cmpMissing(c) : [];
-  const find = side => `<div class="cside"><a class="btn" target="_blank" rel="noopener" data-csearch="${side}">上網查</a></div>`;
+  const find = side => `<div class="cside"><a class="btn" target="_blank" rel="noopener" data-csearch="${side}">上網查</a>${c.tab === 'buy' && (c[side].storeName || c[side].address) ? `<a class="btn" target="_blank" rel="noopener" data-cmaps="${side}">開 Maps</a>` : ''}</div>`;
   return `<div class="cmp" data-cmp="${ek}">` + cmpKeys(c.tab).filter(k => cmpShown(c, k)).map(k => {
     const arrows = k === 'photos' ? '' : `<button type="button" data-copy="n" aria-label="左邊帶到右邊">→</button><button type="button" data-copy="o" aria-label="右邊帶到左邊">←</button>`;
     return `<div class="crow ${miss.includes(k) ? 'miss' : ''}" data-k="${k}"><h4>${esc(cmpLabel(c, k))}</h4>
@@ -872,6 +927,7 @@ function bindCmp(box, c, redraw) {
       redraw();
     });
   });
+  box.querySelectorAll('[data-cmaps]').forEach(b => liveLink(b, () => mapsUrl({...c[b.dataset.cmaps], tab:'buy'})));
   box.querySelectorAll('[data-csearch]').forEach(b => liveLink(b, () => searchUrl({...c[b.dataset.csearch], tab:c.tab})));
   box.querySelectorAll('[data-cpic]').forEach(b => b.onchange = () => {
     const [side, i] = b.dataset.cpic.split(':');
@@ -900,7 +956,7 @@ function cmpResult(c, old, s) {
   const val = k => c.on[k]?.n ? String(c.n[k]).trim() : c.on[k]?.o ? String(c.o[k]).trim() : '';
   const both = k => [...new Set(['o','n'].filter(side => c.on[k]?.[side]).flatMap(side => String(c[side][k]).split('\n')).map(x => x.trim()).filter(Boolean))];
   const out = {id: old.id, tab: old.tab, name: val('name')};
-  for (const k of ['nameLocal','country','district','area','address','hours','restHours','phone']) if (cmpKeys(c.tab).includes(k)) out[k] = val(k);
+  for (const k of ['nameLocal','price','storeName','country','district','area','address','hours','restHours','phone']) if (cmpKeys(c.tab).includes(k)) out[k] = val(k);
   if (c.tab === 'sight') out.ticket = val('ticket');
   out.city = cityName(val('city'));
   out.country = (out.country || '其他').replace(/臺/g, '台');
@@ -946,8 +1002,8 @@ function entries(d) {
   const out = [];
   if (d.want.shop) out.push({s: d.s, owner: d.s, pics: d.pics, cover: d.cover});
   if (d.want.buy) for (const g of d.goods.filter(g => !g.skip)) {
-    const {skip, manual, photo, dupChoice, cmp, stale, savedId, ...rest} = g;
-    out.push({s: {...rest, tab:'buy', area:'', address:'', hours:'', restHours:'', ticket:'', phone:'', visited:false}, owner:g,
+    const {skip, manual, photo, dupChoice, cmp, stale, savedId, specific, ...rest} = g;
+    out.push({s: {...rest, tab:'buy', area:'', hours:'', restHours:'', ticket:'', phone:'', visited:false}, owner:g,
       pics: d.pics, cover: d.cover});
   }
   return out;
@@ -977,6 +1033,17 @@ async function checkCmp(d, el) {
   if (await ask('還有沒勾到的，確定儲存？', '是', '否')) return true;
   list.forEach(x => show(x.c));
   return false;
+}
+/* 只丟掉重複的那一項；框裡沒東西了就整框移除 */
+function dropEntry(d, key) {
+  if (!d.want) d.gone = true;
+  else {
+    if (key === 's') d.want.shop = false;
+    else { d.goods.splice(+key, 1); if (!d.goods.length) d.want.buy = false; }
+    if (d.want.shop !== d.want.buy) d.main = d.want.shop ? 'shop' : 'buy';
+    if (!entries(d).length) d.gone = true;
+  }
+  if (drafts.every(x => x.gone)) drafts = [];
 }
 async function saveDraft(n) {
   const d = drafts[n], el = view.querySelector(`[data-n="${n}"]`);
@@ -1053,7 +1120,8 @@ function draftHtml(d, n) {
     const k = entryKey(d, x), c = choiceOf(x.owner, x.m);
     return `<div class="dupbox"><div>${x.m.exact ? '此項已收藏過' : '此項疑似已收藏過'}</div><div>${TABS[x.m.old.tab].label}「${esc(x.m.old.name)}」（${esc(chainOf(x.m.old) || x.m.old.city)}）</div>
       <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="merge" ${c === 'merge' ? 'checked' : ''}>合併</label>
-      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="new" ${c === 'new' ? 'checked' : ''}>另外存</label></div>`
+      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="new" ${c === 'new' ? 'checked' : ''}>另外存</label>
+      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="drop">放棄新增</label></div>`
       + (c === 'merge' ? cmpHtml(cmpFor(x), k) : '');
   }).join('');
   const merged = new Set(merging(d).map(x => x.owner));
@@ -1145,7 +1213,13 @@ function draftsPage() {
     el.querySelector('[data-sgo]').onclick = e => busy(e.target, () => supplementDraft(el, d));
     el.querySelector('[name=main]')?.addEventListener('change', e => { keepForms(); switchTab(d, e.target.value); splitGoods(n); redrawDrafts2(); });
     const redrawDrafts2 = () => { const y = scrollY; render(); scrollTo(0, y); };
-    el.querySelectorAll('[data-dup]').forEach(r => r.onchange = () => { readDraft(el, d); (r.dataset.dup === 's' ? d.s : d.goods[+r.dataset.dup]).dupChoice = r.value; redrawDrafts2(); });
+    el.querySelectorAll('[data-dup]').forEach(r => r.onchange = async () => {
+      readDraft(el, d);
+      if (r.value === 'drop') {
+        if (await ask('確定放棄這筆新增？舊資料不受影響', '是', '否')) dropEntry(d, r.dataset.dup);
+      } else (r.dataset.dup === 's' ? d.s : d.goods[+r.dataset.dup]).dupChoice = r.value;
+      redrawDrafts2();
+    });
     el.querySelectorAll('[data-want]').forEach(b => b.onchange = () => {
       readDraft(el, d);
       d.want[b.dataset.want] = b.checked;
@@ -1161,7 +1235,10 @@ function draftsPage() {
       const kind = document.createElement('select');   // bindChain 需要的替身
       kind.innerHTML = `<option></option>${options(Object.keys(CHAINS))}`;
       const sync = bindChain(box, kind, city, box.querySelector('[data-gf=country]'), box.querySelector('[data-gf=chain]'), box.querySelector('[data-chainrow]'));
-      quick.onchange = () => { if (quick.value) { city.value = quick.value; sync(); } };
+      bindSpec(box, quick, city, box.querySelector('[data-specbox]'));
+      city.addEventListener('change', sync);
+      const field = k => box.querySelector(`[data-gf=${k}]`).value.trim();
+      liveLink(box.querySelector('[data-gmaps]'), () => mapsUrl({tab:'buy', name:field('name'), storeName:field('storeName'), address:field('address'), city:field('city')}));
       box.querySelector('[data-gadd]').onclick = () => {
         const c = box.querySelector('[data-gnew]').value.trim();
         if (!c) return;
@@ -1172,7 +1249,7 @@ function draftsPage() {
     });
     el.querySelector('[data-more]')?.addEventListener('click', () => {
       keepForms();
-      const g = makeGood({manual:true, country:d.s.country, city:d.s.city, chain:d.s.chain, note: d.s.name ? '購買店家：' + d.s.name : '', sourceUrl:d.s.sourceUrl});
+      const g = makeGood({manual:true, country:d.s.country, city:d.s.city, chain:d.s.chain, storeName:d.s.name, address:d.s.address, sourceUrl:d.s.sourceUrl});
       drafts.splice(n + 1, 0, productDraft(d, g, {added:true}));
       redrawDrafts2();
       view.querySelector(`[data-n="${n + 1}"]`).scrollIntoView({behavior:'smooth'});
@@ -1221,14 +1298,14 @@ function settings() {
 
 /* ---------- 暫存 ---------- */
 /* 確認頁還沒存的內容：跳去上網查、切換 App 或重新整理後可以接著做 */
-function keepDrafts() {
-  if (state.page === 'drafts') keepForms();
+function keepDrafts(read = true) {
+  if (read && state.page === 'drafts') keepForms();
   try {
     if (state.page === 'drafts' && drafts.some(d => !d.saved && !d.gone)) localStorage.setItem('pending', JSON.stringify({at:Date.now(), drafts}));
     else localStorage.removeItem('pending');
   } catch { localStorage.removeItem('pending'); }
 }
-addEventListener('pagehide', keepDrafts);
+addEventListener('pagehide', () => keepDrafts());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepDrafts(); });
 
 /* ---------- 啟動 ---------- */
@@ -1251,7 +1328,8 @@ async function takeShared() {
   let text = '';
   for (const k of await c.keys()) {
     const r = await c.match(k);
-    if (k.url.endsWith('/text')) text = await r.text(); else files.push(await r.blob());
+    if (k.url.endsWith('/text')) text = await r.text();
+    else { const b = await r.blob(); files.push(new File([b], decodeURIComponent(r.headers.get('x-name') || ''), {type:b.type})); }
   }
   if (!files.length && !text) return;
   openAdd();

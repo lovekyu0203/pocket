@@ -117,3 +117,7 @@ body.hascmp{padding-bottom:110px}body.hascmp #toast{bottom:60px;right:14px}
 .pic,.cell,.picbox img,.gallery img,.cpic img{object-fit:contain;background:#f1eadc}
 .editrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer}
 .mergednote{color:var(--accent);font-size:14px;font-weight:700}
+
+.urls{display:flex;flex-direction:column;gap:2px;width:100%;margin-top:4px;font-size:14px}
+a{overflow-wrap:anywhere}
+[data-specbox] input{width:100%}
