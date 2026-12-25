@@ -1,4 +1,4 @@
-const SHELL = 'shell-v3';
+const SHELL = 'shell-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'shapes.js', 'cover.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
