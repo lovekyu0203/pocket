@@ -32,7 +32,7 @@ function detail(id) {
   const status = {open:'營業中', rest:'休館中（re-open: ' + (kaiWhen(k.reopen) || '未定') + '）', soon:'未開業' + (k.reopen ? '（' + kaiWhen(k.reopen) + '）' : ''), closed:'已閉館'}[k.st];
   title.textContent = s.name; backBtn.hidden = false;
   view.innerHTML = `<div class="box">${kaiHeadHtml(s)}${pics.map(p => `<img class="sharepic" alt="照片" data-photo="${kaiEsc(p)}">`).join('')}
-    <h3>${kaiEsc(s.name)}</h3>${s.nameLocal ? `<p>${kaiEsc(s.nameLocal)}</p>` : ''}${kaiLinksHtml(s)}<p>🏨 ${kaiEsc(status)}${s.visited && stays.length ? `<br>🗓 ${stays.map(x => kaiEsc(kaiRange(x))).join('、')}` : ''}</p>
+    <h3>${kaiEsc(s.name)}</h3>${s.nameLocal ? `<p>${kaiEsc(s.nameLocal)}</p>` : ''}${kaiLinksHtml(s)}<p>🏨 ${kaiEsc(status)}${s.visited && stays.length ? `<br>🗓 入住期間：${stays.map(x => kaiEsc(kaiRange(x))).join('、')}` : ''}</p>
     ${s.address ? `<p>📍 ${text(s.address)}</p>` : ''}${s.hours ? `<p>🕒 ${text(s.hours)}</p>` : ''}${s.phone ? `<p>📞 ${text(s.phone)}</p>` : ''}${s.price ? `<p>💰 ${text(s.price)}</p>` : ''}
     ${(s.items || []).length ? `<h2>特色</h2>${s.items.map(i => `<p class="line">・${text(i.name)}</p>`).join('')}` : ''}
     ${s.note ? `<p class="note">${text(s.note)}</p>` : ''}

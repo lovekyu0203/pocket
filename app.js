@@ -175,16 +175,55 @@ function back() { leaveDetail(); state = stack.pop() || {...state, page:'home'};
 /* ---------- 照片 ---------- */
 const photoDB = 'photos-v1';
 async function cached(id) { try { const r = await (await caches.open(photoDB)).match('/p/' + id); return r ? r.text() : null; } catch { return null; } }
+const trimmed = new Map();
+/* 截圖帶到的黑邊，顯示時裁掉 */
+function trimBlack(src) {
+  return new Promise(done => {
+    const img = new Image();
+    img.onerror = () => done(src);
+    img.onload = () => {
+      const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 200 / Math.max(W, H));
+      const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k)), c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d', {willReadFrequently:true});
+      g.drawImage(img, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      const dark = (x, y) => { const i = (y * w + x) * 4; return Math.max(d[i], d[i+1], d[i+2]) < 28; };
+      const rowBlack = y => { let n = 0; for (let x = 0; x < w; x++) n += dark(x, y); return n >= w * .97; };
+      let top = 0, bot = h;
+      while (top < h && rowBlack(top)) top++;
+      while (bot > top && rowBlack(bot - 1)) bot--;
+      const colBlack = x => { let n = 0; for (let y = top; y < bot; y++) n += dark(x, y); return n >= (bot - top) * .97; };
+      let left = 0, right = w;
+      while (left < w && colBlack(left)) left++;
+      while (right > left && colBlack(right - 1)) right--;
+      // 沒有黑邊，或整張本來就很暗：照原樣
+      if ((!top && !left && bot === h && right === w) || right - left < w * .25 || bot - top < h * .15) return done(src);
+      // 邊界往內收一格，避免留下細黑線
+      const x0 = left ? (left + 1) / k : 0, y0 = top ? (top + 1) / k : 0, x1 = right < w ? (right - 1) / k : W, y1 = bot < h ? (bot - 1) / k : H;
+      const o = document.createElement('canvas');
+      o.width = Math.round(x1 - x0); o.height = Math.round(y1 - y0);
+      o.getContext('2d').drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
+      done(o.toDataURL('image/jpeg', .9));
+    };
+    img.src = src;
+  });
+}
+async function showPhoto(el, b64) {
+  const id = el.dataset.photo;
+  if (!trimmed.has(id)) trimmed.set(id, await trimBlack('data:image/jpeg;base64,' + b64));
+  el.src = trimmed.get(id);
+}
 async function loadPhotos(root = view) {
   const imgs = [...root.querySelectorAll('img[data-photo]')];
   const need = [];
-  for (const el of imgs) { const b = await cached(el.dataset.photo); if (b) el.src = 'data:image/jpeg;base64,' + b; else need.push(el); }
+  for (const el of imgs) { const b = await cached(el.dataset.photo); if (b) await showPhoto(el, b); else need.push(el); }
   for (let i = 0; i < need.length; i += 12) {
     const part = need.slice(i, i + 12);
     const res = await api('photos', {ids: part.map(e => e.dataset.photo)});
     for (const el of part) {
       const b = res[el.dataset.photo]; if (!b) continue;
-      el.src = 'data:image/jpeg;base64,' + b;
+      await showPhoto(el, b);
       try { await (await caches.open(photoDB)).put('/p/' + el.dataset.photo, new Response(b)); } catch {}
     }
   }
@@ -240,8 +279,17 @@ async function prepare(files) {
 const fileNames = files => files.map(f => f.name || '').filter(Boolean).join('、');
 
 /* ---------- 畫面 ---------- */
+/* 首頁的分頁列、搜尋欄固定在標題列下面 */
+function stickVars() {
+  const h = $('header').offsetHeight, t = $('#tabs').offsetHeight;
+  const st = document.documentElement.style;
+  st.setProperty('--hh', h + 'px'); st.setProperty('--sb', h + t + 'px');
+  st.setProperty('--stick', h + t + $('#searchbar').offsetHeight + 'px');
+}
 function render() {
   $('#back').hidden = state.page === 'home';
+  document.body.classList.toggle('athome', state.page === 'home');
+  requestAnimationFrame(stickVars);
   $('#tabs').hidden = state.page !== 'home';
   $('#add').hidden = !['home','list'].includes(state.page) || !!state.sel;
   document.body.classList.remove('hasbar', 'hascmp');
@@ -267,10 +315,10 @@ const byNew = (a, b) => expired(a) - expired(b) || String(b.created).localeCompa
 
 function cardHtml(s, showTab) {
   const done = s.visited, picking = !!state.sel, picked = picking && state.sel.includes(s.id);
-  if (picking) return `<div class="cardwrap"><button class="card ${picked ? 'picked' : ''}" data-pick="${esc(s.id)}" aria-pressed="${picked}">${pic(s)}<span class="t"><b>${esc(s.name)}</b>
+  if (picking) return `<div class="cardwrap"><button class="card ${picked ? 'picked' : ''}" data-pick="${esc(s.id)}" aria-pressed="${picked}">${pic(s)}<span class="t"><b>${esc(s.name)}${origName(s) ? ` <small class="orig">${esc(origName(s))}</small>` : ''}</b>
     ${showTab ? `<span class="tag">${TABS[s.tab].label}</span>` : ''}<span class="tag">${esc(chainOf(s) || s.district || s.city)}</span>${done ? `<span class="tag">${TABS[s.tab].doneText}</span>` : ''}
     ${s.limited ? `<span class="tag">${esc(limitText(s))}</span>` : ''}</span><i class="tick">✓</i></button></div>`;
-  return `<div class="cardwrap"><button class="card ${expired(s) || done ? 'gray' : ''}" data-id="${esc(s.id)}">${pic(s)}<span class="t"><b>${esc(s.name)}</b>
+  return `<div class="cardwrap"><button class="card ${expired(s) || done ? 'gray' : ''}" data-id="${esc(s.id)}">${pic(s)}<span class="t"><b>${esc(s.name)}${origName(s) ? ` <small class="orig">${esc(origName(s))}</small>` : ''}</b>
     ${showTab ? `<span class="tag">${TABS[s.tab].label}</span>` : ''}<span class="tag">${esc(chainOf(s) || s.district || s.city)}</span>${s.categories.map(c => `<span class="tag hot">${esc(c)}</span>`).join('')}
     ${s.limited ? `<span class="tag">${esc(limitText(s))}</span>` : ''}</span></button>
     <button class="seal ${done ? 'on' : ''}" data-seal="${esc(s.id)}" aria-pressed="${done}" aria-label="${done ? '取消完成' : '標示完成'}">済</button></div>`;
@@ -317,6 +365,10 @@ const doneSection = (tab, list) => {
 const shapeOf = (country, city) => REGION_SHAPES[country]?.[city] || (city === country && (country === '香港' || country === '新加坡') ? COUNTRY_SHAPES[country] : SHAPES[city]);
 /* 台灣的店家、景點、飯店只放招牌名稱 */
 const twPlain = s => countryKey(String(s.country || '').replace(/臺/g,'台')) === '台灣' && s.tab !== 'buy' && (!s.nameLocal || norm(s.nameLocal) === norm(s.name));
+/* 品牌商標直接讀官網的圖（不放進自己的網站），白色圖用樣式轉黑 */
+const BRAND_LOGO = {
+  kai: 'https://media.hoshinoresorts.com/image/authenticated/s--IWgT2FvF--/f_svg,q_auto/v1737620117/kai_white_40x60_ksoih7.svg',
+  noya: 'https://media.hoshinoresorts.com/image/authenticated/s--8-GPIVAT--/f_svg,q_auto/v1745465344/HOSHINOYA-brand-logo-white-50x60_vrkdc7.svg'};
 function home() {
   if (state.tab === 'trips') return tripsHome();
   const tab = state.tab, T = TABS[tab];
@@ -337,12 +389,12 @@ function home() {
   const limCountries = uniq(lim.map(s => s.country || '其他')).sort((a, b) => rank(a) - rank(b));
   if (lim.length) html += `<div class="tiles">${limCountries.map(limTile).join('')}</div>`;
   const order = c => CHANNELS.indexOf(c);   // 縣市在前（-1），通路和待確認排最後
-  const brandTile = (brand, l) => { const k = kaiCount(l); return tile(BRAND[brand].name, l.length ? `已住 ${k.done}／${k.total}` : '點我開始', `data-kaipage="${brand}"`, COUNTRY_SHAPES['日本'], 'kaitile'); };
-  const kaiTile = () => brandTile('kai', kai) + brandTile('noya', noya);
+  const brandTile = (brand, l) => { const k = kaiCount(l); return `<button class="tile brand" data-kaipage="${brand}"><div class="bh"><img class="blogo ${brand}" src="${BRAND_LOGO[brand]}" alt="" onerror="this.remove()"><span>${esc(BRAND[brand].name)}</span></div><small>${l.length ? `已住 ${k.done}／${k.total}` : '點我開始'}</small></button>`; };
+  const brandRow = () => `<div class="brandrow">${brandTile('kai', kai)}${brandTile('noya', noya)}</div>${mine.some(s => !s.limited && s.country === '日本') ? '<hr class="brandline">' : ''}`;
   html += countries.map((c, n) => {
     const here = mine.filter(s => (s.country || '其他') === c && !s.limited);
     const cities = uniq(here.map(cityOf)).sort((a, b) => order(a) - order(b));
-    return `<section id="sec${n}"><h2>${esc(c)}</h2><div class="tiles">` + (kai && c === '日本' ? kaiTile() : '') + cities.map(city =>
+    return `<section id="sec${n}"><h2>${esc(c)}</h2>${kai && c === '日本' ? brandRow() : ''}<div class="tiles">` + cities.map(city =>
       tile(city, `${here.filter(s => cityOf(s) === city).length} ${T.unit}`, `data-country="${esc(c)}" data-city="${esc(city)}"`, CHANNELS.includes(city) ? ICONS[city] : shapeOf(c, city), '',
         city === '超商' ? {台灣:'TW', 日本:'JP'}[countryKey(c)] || '' : '')).join('') + '</div></section>';
   }).join('');
@@ -471,7 +523,7 @@ function finishKai(now, was, el) {
 function kaiInfoHtml(s) {
   const k = s.kai, stays = kaiStays(s);
   return `<p>🏨 ${KAI_STATE[k.st]}${k.st === 'rest' ? `（re-open: ${esc(kaiWhen(k.reopen) || '未定')}）` : ''}${k.re ? `・${esc(k.re)} 重新裝潢${k.restay ? '，想重住' : ''}` : ''}<br>
-    ${s.visited ? '🗓 住過：' + (stays.length ? stays.map(x => esc(kaiRange(x))).join('、') : '日期未填') : '還沒住過'}</p>`;
+    ${s.visited ? '🗓 入住期間：' + (stays.length ? stays.map(x => esc(kaiRange(x))).join('、') : '日期未填') : '還沒住過'}</p>`;
 }
 
 /* 超商／超市底下的通路小方格 */
@@ -502,7 +554,8 @@ function list() {
     <select data-f="type">${options(uniq(inDistrict.flatMap(s => s.categories)), f.type, '全部類型')}</select>
     ${trips.length ? `<select data-f="trip"><option value="">全部旅程</option>${trips.map(t => `<option value="${esc(t.id)}" ${f.trip === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
     <label class="chk"><input type="checkbox" data-f="all" ${f.all ? 'checked' : ''}>看全部</label>${shown.length || state.sel ? selButton() : ''}
-    ${state.sel && state.limited && shown.some(expired) ? '<button type="button" class="btn" data-allover>全選已結束</button>' : ''}</div>
+    ${state.sel && state.limited && shown.some(expired) ? '<button type="button" class="btn" data-allover>全選已結束</button>' : ''}
+    ${state.sel ? '' : '<span class="lphint">長按卡片可複製名稱<wbr>並google搜尋</span>'}</div>
     ${split && shown.length && !top.length ? '<p>沒有未完成的。</p>' : ''}${gridHtml(top)}${split ? doneSection(tab, shown) : ''}
     ${shown.length ? '' : '<p>沒有符合的資料。</p>'}`;
   view.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
@@ -748,6 +801,7 @@ const srcAttr = p => p.b64 ? `src="data:image/jpeg;base64,${p.b64}"` : `alt="" d
 const photosHtml = h => `<div class="photos"><div class="pics">${(h.pics || []).map((p, i) => `<div class="picbox ${p.del ? 'del' : i === h.cover ? 'cover' : ''}"><div class="picwrap"><img ${srcAttr(p)}>
   <button type="button" class="picx" data-rm="${i}" aria-label="${p.del ? '復原這張' : '刪除這張'}">${p.del ? '↺' : '✕'}</button></div>
   <button type="button" class="picset" data-cover="${i}" ${p.del ? 'disabled' : ''}>${!p.del && i === h.cover ? '✓ 縮圖' : '設為縮圖'}</button>
+  <button type="button" class="picset piccrop" data-crop="${i}" ${p.del ? 'disabled' : ''}>✂ 裁剪</button>
   ${h.pics.length > 1 ? `<div class="picmove"><button type="button" data-mv="${i}" data-to="-1" ${i ? '' : 'disabled'} aria-label="往前移">◀ 前移</button><button type="button" data-mv="${i}" data-to="1" ${i < h.pics.length - 1 ? '' : 'disabled'} aria-label="往後移">後移 ▶</button></div>` : ''}</div>`).join('')}</div>
   <label class="form">加照片（可多選）<input type="file" data-addpics accept="image/*" multiple></label></div>`;
 function bindPhotos(root, h) {
@@ -761,6 +815,21 @@ function bindPhotos(root, h) {
     if (h.pics[h.cover]?.del) { const next = h.pics.findIndex(q => !q.del); if (next >= 0) h.cover = next; }
     redraw();
   });
+  // 裁剪後換成新圖；原本那張標成刪除，按儲存前都能按 ↺ 救回
+  box.querySelectorAll('[data-crop]').forEach(b => b.onclick = async () => {
+    const i = +b.dataset.crop, p = h.pics[i], img = box.querySelectorAll('.picbox img')[i];
+    if (!img.getAttribute('src')) return toast('照片還沒載好，稍等一下');
+    const b64 = await cropDialog(img.src);
+    if (!b64) return;
+    const made = {b64, added:true};
+    if (p.b64) h.pics[i] = made;
+    else {
+      p.del = true;
+      h.pics.splice(i, 0, made);
+      if (h.cover > i) h.cover++;
+    }
+    redraw();
+  });
   box.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
     const i = +b.dataset.mv, j = i + +b.dataset.to, cover = h.pics[h.cover];
     [h.pics[i], h.pics[j]] = [h.pics[j], h.pics[i]];
@@ -770,6 +839,90 @@ function bindPhotos(root, h) {
   box.querySelector('[data-addpics]').onchange = async e => {
     try { for (const f of e.target.files) h.pics.push({b64: await fileJpeg(f), added:true}); redraw(); } catch (err) { fail(err); }
   };
+}
+
+/* 拖框裁剪：回傳裁好的圖，取消回傳 null */
+function cropDialog(src) {
+  return new Promise(done => {
+    const o = document.createElement('div');
+    o.className = 'overlay cropper';
+    o.innerHTML = `<p>拖動框框或四個角，選要留下的範圍</p><div class="cropwrap"><img src="${src}" alt="" draggable="false"><div class="cropsel"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+      <div class="row"><button type="button" class="btn" data-no>取消</button><button type="button" class="btn main" data-ok>裁剪</button></div>`;
+    document.body.append(o);
+    const sel = o.querySelector('.cropsel'), wrap = o.querySelector('.cropwrap'), img = o.querySelector('img');
+    let r = [.05, .05, .95, .95], drag = null;
+    const draw = () => Object.assign(sel.style, {left:r[0]*100+'%', top:r[1]*100+'%', width:(r[2]-r[0])*100+'%', height:(r[3]-r[1])*100+'%'});
+    draw();
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    sel.onpointerdown = e => { e.preventDefault(); sel.setPointerCapture(e.pointerId); drag = {h:e.target.dataset.h || '', x:e.clientX, y:e.clientY, r:[...r]}; };
+    sel.onpointermove = e => {
+      if (!drag) return;
+      const b = wrap.getBoundingClientRect(), dx = (e.clientX - drag.x) / b.width, dy = (e.clientY - drag.y) / b.height, [x0,y0,x1,y1] = drag.r, H = drag.h;
+      if (!H) { const mx = clamp(dx, -x0, 1 - x1), my = clamp(dy, -y0, 1 - y1); r = [x0+mx, y0+my, x1+mx, y1+my]; }
+      else r = [H.includes('w') ? clamp(x0+dx, 0, x1-.1) : x0, H.includes('n') ? clamp(y0+dy, 0, y1-.1) : y0,
+                H.includes('e') ? clamp(x1+dx, x0+.1, 1) : x1, H.includes('s') ? clamp(y1+dy, y0+.1, 1) : y1];
+      draw();
+    };
+    sel.onpointerup = sel.onpointercancel = () => drag = null;
+    const end = v => { removeEventListener('popstate', leave); o.remove(); done(v); };
+    const leave = () => end(null);
+    addEventListener('popstate', leave);
+    o.querySelector('[data-no]').onclick = () => end(null);
+    o.querySelector('[data-ok]').onclick = () => {
+      const W = img.naturalWidth, H = img.naturalHeight, c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round((r[2]-r[0]) * W)); c.height = Math.max(1, Math.round((r[3]-r[1]) * H));
+      c.getContext('2d').drawImage(img, r[0]*W, r[1]*H, (r[2]-r[0])*W, (r[3]-r[1])*H, 0, 0, c.width, c.height);
+      end(c.toDataURL('image/jpeg', .9).split(',')[1]);
+    };
+  });
+}
+
+/* ---------- 長按卡片：複製名稱＋Google 搜尋 ---------- */
+const origName = s => s.nameLocal && !twPlain(s) && norm(s.nameLocal) !== norm(s.name) ? s.nameLocal : '';
+function copyMenu(s) {
+  if ($('.copymenu')) return;
+  const orig = origName(s), opts = orig ? [['複製原名', orig], ['複製中文名', s.name], ['兩個都複製', orig + ' ' + s.name]] : [['複製中文名', s.name]];
+  const o = document.createElement('div');
+  o.className = 'overlay copymenu';
+  o.innerHTML = `<div class="sheet"><b>${esc(s.name)}</b>${orig ? `<small>${esc(orig)}</small>` : ''}
+    ${opts.map(([label], n) => `<button type="button" class="btn main wide" data-n="${n}">${label}</button>`).join('')}
+    <button type="button" class="btn wide" data-no>取消</button></div>`;
+  document.body.append(o);
+  const born = Date.now(), close = () => { removeEventListener('popstate', close); o.remove(); };
+  addEventListener('popstate', close);
+  // 剛跳出來時手指放開不算點擊
+  o.onclick = e => {
+    if (Date.now() - born < 350) return;
+    const b = e.target.closest('[data-n]');
+    if (b) {
+      const text = opts[+b.dataset.n][1];
+      navigator.clipboard?.writeText(text).catch(() => {});
+      window.open('https://www.google.com/search?q=' + encodeURIComponent(text), '_blank', 'noopener');
+      close();
+    } else if (e.target === o || e.target.closest('[data-no]')) close();
+  };
+}
+{
+  let timer = 0, at = null, fired = false;
+  const cardOf = e => e.target.closest?.('.card[data-id]');
+  const find = card => data.find(x => x.id === card.dataset.id);
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  addEventListener('pointerdown', e => {
+    stop(); fired = false;
+    const card = cardOf(e);
+    if (!card || e.button) return;
+    at = [e.clientX, e.clientY];
+    timer = setTimeout(() => { const s = find(card); if (s && card.isConnected) { fired = true; copyMenu(s); } }, 500);
+  }, true);
+  addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 10) stop(); }, true);
+  for (const t of ['pointerup', 'pointercancel', 'scroll']) addEventListener(t, stop, true);
+  // 長按完放開不要又進資訊頁
+  addEventListener('click', e => { if (fired && cardOf(e)) { e.preventDefault(); e.stopPropagation(); } fired = false; }, true);
+  addEventListener('contextmenu', e => {
+    const card = cardOf(e), s = card && find(card);
+    if (!s) return;
+    e.preventDefault(); stop(); fired = e.pointerType === 'touch'; copyMenu(s);
+  });
 }
 
 async function save(s, pics, cover = 0, bump = false) {
