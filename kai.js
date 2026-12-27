@@ -33,19 +33,98 @@ function kaiBox(s) {
   const stays = kaiStays(s), date = done && stays.length ? kaiRange(stays[stays.length - 1]) : '';
   return `<button type="button" class="kbox ${cls}" data-kai="${kaiEsc(s.id)}">${done ? '<i>済</i>' : ''}<span>${mark}<b>${kaiEsc(s.name)}</b></span><small>${kaiEsc(note)}</small>${date ? `<small>${date}</small>` : ''}${shut ? '<svg preserveAspectRatio="none" viewBox="0 0 100 100"><line x1="4" y1="6" x2="96" y2="94" vector-effect="non-scaling-stroke"/></svg>' : ''}</button>`;
 }
-function kaiMapSvg(list) {
-  const M = KAI_MAP;
-  const dots = list.filter(s => s.kai.lat).map(s => {
-    const k = s.kai, x = +(M.ox + (k.lon * M.k - M.x0) * M.s).toFixed(1), y = +((M.y1 - k.lat) * M.s).toFixed(1);
-    if (k.st === 'closed') return `<path d="M${x-4} ${y-4}l8 8M${x+4} ${y-4}l-8 8" stroke="#77726d" stroke-width="2.4"/>`;
-    if (k.st !== 'open') return `<circle cx="${x}" cy="${y}" r="4" fill="#fffdf9" stroke="#8d8a86" stroke-width="1.6"${k.st === 'soon' ? ' stroke-dasharray="2 1.6"' : ''}/>`;
-    const done = kaiDone(s);
-    return `<circle cx="${x}" cy="${y}" r="${done ? 5.5 : 4.2}" fill="${k.isNew ? '#d62f20' : done ? '#4f8a4c' : '#f2aeb0'}" stroke="#fff" stroke-width="1.3"/>`;
+const KAI_SITE = 'https://hoshinoresorts.com';
+const KAI_CLOSE = {kaiatami:'close_atami', kainikko:'close_nikko'};
+
+/* ---------- 地圖：全圖 ＋ 兩級放大 ---------- */
+const kaiView = {z:0, cx:null, cy:null};
+const KAI_ZOOM = [1, 3.1, 5.2];
+const kaiXY = k => [KAI_MAP.ox + (k.lon * KAI_MAP.k - KAI_MAP.x0) * KAI_MAP.s, (KAI_MAP.y1 - k.lat) * KAI_MAP.s];
+function kaiDot(s, x, y, u) {
+  const k = s.kai, f = n => +n.toFixed(1);
+  if (k.st === 'closed') { const r = 4 * u; return `<path d="M${f(x-r)} ${f(y-r)}l${2*r} ${2*r}M${f(x+r)} ${f(y-r)}l${-2*r} ${2*r}" stroke="#77726d" stroke-width="${2.4*u}"/>`; }
+  if (k.st !== 'open') return `<circle cx="${f(x)}" cy="${f(y)}" r="${4*u}" fill="#fffdf9" stroke="#8d8a86" stroke-width="${1.6*u}"${k.st === 'soon' ? ' stroke-dasharray="2 1.6"' : ''}/>`;
+  const done = kaiDone(s);
+  return `<circle cx="${f(x)}" cy="${f(y)}" r="${(done ? 5.5 : 4.2) * u}" fill="${k.isNew ? '#d62f20' : done ? '#4f8a4c' : '#f2aeb0'}" stroke="#fff" stroke-width="${1.3*u}"/>`;
+}
+/* 館名擺在點旁邊，挑重疊最少、離最近的位置 */
+function kaiLabels(pts) {
+  const used = pts.map(p => [p.x - 7, p.y - 7, 14, 14]);
+  const hit = r => used.reduce((t, u) => t + Math.max(0, Math.min(r[0]+r[2], u[0]+u[2]) - Math.max(r[0], u[0])) * Math.max(0, Math.min(r[1]+r[3], u[1]+u[3]) - Math.max(r[1], u[1])), 0);
+  return [...pts].sort((a, b) => a.y - b.y).map(p => {
+    const name = String(p.s.name).replace(/^界\s*/, ''), tw = [...name].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 13 : 8), 4), th = 16;
+    let best = null;
+    for (const d of [9, 20, 34, 50, 68]) for (const [dx, dy] of [[1,0],[-1,0],[0,-1],[0,1],[1,-1],[1,1],[-1,-1],[-1,1]]) {
+      const r = [p.x + dx*d + (dx > 0 ? 0 : dx < 0 ? -tw : -tw/2), p.y + dy*d + (dy > 0 ? 0 : dy < 0 ? -th : -th/2), tw, th];
+      const score = hit(r) * 10 + d;
+      if (!best || score < best.score) best = {score, r, d};
+    }
+    const r = best.r; used.push(r);
+    const line = best.d > 9 ? `<path d="M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${Math.max(r[0], Math.min(p.x, r[0]+tw)).toFixed(1)} ${Math.max(r[1], Math.min(p.y, r[1]+th)).toFixed(1)}" stroke="#8d7a6a"/>` : '';
+    return `<g class="kname" data-mapkai="${kaiEsc(p.s.id)}">${line}<rect x="${r[0].toFixed(1)}" y="${r[1].toFixed(1)}" width="${tw}" height="${th}" fill="transparent"/><text x="${(r[0]+tw/2).toFixed(1)}" y="${(r[1]+12.5).toFixed(1)}">${kaiEsc(name)}</text></g>`;
   }).join('');
-  return `<div class="kmap"><svg viewBox="0 0 ${M.w} ${M.h}" aria-label="界在日本的位置"><path d="${M.path}" fill="#eec7a0" stroke="#eec7a0" stroke-width=".8"/>${dots}</svg>
-    <div class="kleg"><span><b style="background:#4f8a4c"></b>住過</span><span><b style="background:#f2aeb0"></b>沒住過</span><span><b style="background:#d62f20"></b>NEW</span><span>✕ 閉館</span><span>○ 休館／未開</span></div></div>`;
+}
+const KAI_LEG = '<div class="kleg"><span><b style="background:#4f8a4c"></b>住過</span><span><b style="background:#f2aeb0"></b>沒住過</span><span><b style="background:#d62f20"></b>NEW</span><span>✕ 閉館</span><span>○ 休館／未開</span></div>';
+function kaiBindMap(root, list, open) {
+  const box = root.querySelector('.kmap'), M = KAI_MAP;
+  if (!box) return;
+  if (kaiView.cx === null) [kaiView.cx, kaiView.cy] = kaiXY({lat:35.85, lon:138.35});
+  const btn = (act, sym, label, off) => `<button type="button" class="kzoom" data-zoom="${act}" ${off ? 'disabled' : ''}><i>${sym}</i>${label}</button>`;
+  const draw = () => {
+    const lv = kaiView.z, z = KAI_ZOOM[lv], has = list.filter(s => s.kai.lat);
+    const land = `<path d="${M.path}" fill="#eec7a0" stroke="#eec7a0" stroke-width="${.8/z}"${lv ? ` transform="scale(${z})"` : ''}/>`;
+    const pts = has.map(s => { const [x, y] = kaiXY(s.kai); return {s, x:x*z, y:y*z}; });
+    const dots = pts.map(p => lv ? `<g data-mapkai="${kaiEsc(p.s.id)}">${kaiDot(p.s, p.x, p.y, 1.2)}</g>` : kaiDot(p.s, p.x, p.y, 1)).join('');
+    const svg = `<svg viewBox="0 0 ${M.w} ${M.h}" aria-label="界在日本的位置" class="${lv ? 'zoomed' : ''}"><g class="kpan">${land}${lv ? kaiLabels(pts) : ''}${dots}</g></svg>`;
+    box.innerHTML = lv
+      ? `<div class="kbar">${btn('in', '＋', '再放大', lv === 2)}${btn('out', '－', '縮小地圖')}</div><p class="khint">點擊旅館名稱看更多</p>${svg}${KAI_LEG}`
+      : `<div class="kfull">${svg}${btn('in', '＋', '放大地圖')}</div>${KAI_LEG}`;
+    box.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { kaiView.z = Math.max(0, Math.min(2, kaiView.z + (b.dataset.zoom === 'in' ? 1 : -1))); draw(); });
+    if (lv) drag(box.querySelector('svg'), z);
+  };
+  const drag = (svg, z) => {
+    const g = svg.querySelector('.kpan');
+    const place = () => g.setAttribute('transform', `translate(${(M.w/2 - kaiView.cx*z).toFixed(1)} ${(M.h/2 - kaiView.cy*z).toFixed(1)})`);
+    place();
+    let from = null, moved = false;
+    svg.onpointerdown = e => { from = {x:e.clientX, y:e.clientY, cx:kaiView.cx, cy:kaiView.cy}; moved = false; };
+    svg.onpointermove = e => {
+      if (!from) return;
+      const dx = e.clientX - from.x, dy = e.clientY - from.y;
+      if (!moved && Math.hypot(dx, dy) < 7) return;
+      if (!moved) { moved = true; try { svg.setPointerCapture(e.pointerId); } catch {} }
+      const unit = M.w / (svg.getBoundingClientRect().width || M.w);
+      kaiView.cx = Math.max(0, Math.min(M.w, from.cx - dx * unit / z));
+      kaiView.cy = Math.max(0, Math.min(M.h, from.cy - dy * unit / z));
+      place();
+    };
+    svg.onpointerup = svg.onpointercancel = () => { from = null; };
+    svg.onclick = e => { const t = e.target.closest('[data-mapkai]'); if (t && !moved) open(t.dataset.mapkai); };
+  };
+  draw();
+}
+
+/* ---------- 資訊頁：官網首圖、官網連結 ---------- */
+function kaiHeadHtml(s) {
+  const k = s.kai, a = k.art || {};
+  if (!a.p && k.st !== 'open') return '';
+  const base = `${KAI_SITE}/_gf/ipx/_/_gf/brands/kai/new/hotels/pc/`;
+  const img = (id, url, cls) => `<img class="${cls}" alt="" ${id ? `data-art="${kaiEsc(id)}"` : `src="${base}${url}"`}>`;
+  return `<div class="kcard">${img(a.p, `${kaiEsc(k.slug)}.png`, 'kp')}${img(a.l, `logo/en/${kaiEsc(k.slug)}.svg`, 'kl')}
+    ${k.en ? `<span class="ken">${kaiEsc(k.en)}</span>` : ''}${k.zh ? `<div class="kfoot"><span>${kaiEsc(k.pref)}</span><b>KAI ${kaiEsc(k.zh)}</b></div>` : ''}</div>`;
+}
+/* 官網圖抓不到就整張收起來 */
+function kaiBindHead(root) {
+  root.querySelectorAll('.kcard img').forEach(i => i.onerror = () => { if (i.classList.contains('kp')) i.closest('.kcard').hidden = true; else i.hidden = true; });
+}
+/* 休館公告頁存在的館，官網介紹頁會被轉走，改列公告 */
+function kaiLinksHtml(s) {
+  const k = s.kai, shut = k.st === 'rest' && KAI_CLOSE[k.slug];
+  const url = lang => shut ? `${KAI_SITE}/${lang}/brands/kai/sp/${shut}/` : `${KAI_SITE}/${lang}/hotels/${encodeURIComponent(k.slug)}/`;
+  const a = (lang, t) => `<a class="btn" target="_blank" rel="noopener noreferrer" href="${url(lang)}">${t}</a>`;
+  return `<div class="row klinks">${a('zh_tw', shut ? '中文休館公告' : '中文官網')}${a('ja', shut ? '日文休館公告' : '日文官網')}</div>`;
 }
 function kaiPageHtml(list) {
   const n = kaiCount(list);
-  return `<p class="ksum">營業中已住 <b>${n.done}</b>／${n.total}${n.gone ? `<small>另住過已閉館 ${n.gone} 家</small>` : ''}</p>${kaiMapSvg(list)}<div class="kgrid">${kaiSort(list).map(kaiBox).join('')}</div>`;
+  return `<p class="ksum">營業中已住 <b>${n.done}</b>／${n.total}${n.gone ? `<small>另住過已閉館 ${n.gone} 家</small>` : ''}</p><div class="kmap"></div><div class="kgrid">${kaiSort(list).map(kaiBox).join('')}</div>`;
 }

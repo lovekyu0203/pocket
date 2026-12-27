@@ -97,7 +97,7 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 10)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 11)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores.map(fixPlace); trips = res.trips;
   store.set('data', data); store.set('trips', trips);
   typeCfg = res.types || {}; kaiAt = res.kaiAt || ''; shareToken = res.share || '';
@@ -184,6 +184,18 @@ async function loadPhotos() {
       el.src = 'data:image/jpeg;base64,' + b;
       try { await (await caches.open(photoDB)).put('/p/' + el.dataset.photo, new Response(b)); } catch {}
     }
+  }
+}
+/* 官網首圖存在雲端硬碟，看過一次就留在手機 */
+async function loadArt() {
+  const need = [];
+  for (const el of view.querySelectorAll('img[data-art]')) { const u = await cached('art-' + el.dataset.art); if (u) el.src = u; else need.push(el); }
+  if (!need.length) return;
+  const res = await api('kaiArt', {ids: need.map(e => e.dataset.art)});
+  for (const el of need) {
+    const u = res[el.dataset.art]; if (!u) continue;
+    el.src = u;
+    try { await (await caches.open(photoDB)).put('/p/art-' + el.dataset.art, new Response(u)); } catch {}
   }
 }
 const pic = s => s.photoId ? `<img class="pic" alt="" data-photo="${esc(s.photoId)}">` : '<span class="pic">📷</span>';
@@ -370,11 +382,16 @@ function kaiPage() {
       : '<button type="button" class="btn main" data-share="on">建立分享連結</button>'}</div>${shareToken ? `<p class="urls">${linkHtml(shareUrl())}</p>` : ''}</div>`
     : '<p>第一次使用：按下面按鈕匯入界的清單。AI 要逐家讀官網，大約幾分鐘，畫面請先開著。</p><button type="button" class="btn main wide" data-kaisync>匯入界的清單</button>';
   view.querySelectorAll('[data-kai]').forEach(b => b.onclick = () => go({page:'detail', id:b.dataset.kai}));
+  kaiBindMap(view, list, id => go({page:'detail', id}));
   view.querySelector('[data-kaisync]').onclick = e => busy(e.target, kaiUpdate);
   view.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => busy(b, async () => {
     const s = data.find(x => x.id === b.dataset.fix), st = b.dataset.st;
     const kai = {...s.kai, suggest:null, missing:false};
-    if (st) { kai.st = st; kai.reopen = s.kai.suggest?.reopen || ''; kai.isNew = false; }
+    if (st) {
+      const back = st === 'open' && (s.kai.st === 'rest' || s.kai.st === 'soon');   // 重新開幕：標 NEW，住過的標 re年份
+      kai.st = st; kai.reopen = s.kai.suggest?.reopen || ''; kai.isNew = back;
+      if (back && s.kai.st === 'rest' && s.visited) kai.re = today().slice(0, 4);
+    }
     else if (s.kai.missing) kai.keep = true;
     await save({id:s.id, kai}); kaiPage();
   }));
@@ -401,6 +418,16 @@ async function kaiUpdate() {
     toast(!res.listOk ? '官網清單讀不到，已保留原本的資料' : res.error ? '有部分沒讀到：' + res.error : '更新完成', 7000);
   } finally { progress(''); }
 }
+/* 選了入住日就帶出隔天退房，反過來也一樣；另一格已經合理就不動 */
+function linkStay(e) {
+  const t = e.target, isStart = t.matches('[data-s]');
+  if (!(isStart || t.matches('[data-e]')) || !(t.value >= '2000')) return;
+  const other = t.parentElement.querySelector(isStart ? '[data-e]' : '[data-s]');
+  const day = v => Date.parse(v + 'T00:00:00Z') / 864e5;
+  const nights = (day(other.value) - day(t.value)) * (isStart ? 1 : -1);
+  if (nights > 0 && nights <= 14) return;
+  other.value = new Date((day(t.value) + (isStart ? 1 : -1)) * 864e5).toISOString().slice(0, 10);
+}
 const stayRow = st => `<div class="stayrow"><input type="date" data-s value="${esc(st.s || '')}" aria-label="入住日">～<input type="date" data-e value="${esc(st.e || '')}" aria-label="退房日"><button type="button" class="btn" data-staydel aria-label="刪除這次">✕</button></div>`;
 function kaiFormHtml(s) {
   const k = s.kai, stays = kaiStays(s);
@@ -410,13 +437,13 @@ function kaiFormHtml(s) {
   <div class="row"><button type="button" class="btn" data-stayadd>＋再住一次</button></div>
   ${k.re || k.restay ? `<label class="chk"><input type="checkbox" name="restay" ${k.restay ? 'checked' : ''}>是否重住（重新裝潢過）</label>` : ''}
   <label>營業狀態<select name="kaiSt">${Object.entries(KAI_STATE).map(([v, t]) => `<option value="${v}" ${k.st === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-  <label>重開／開業時間（休館、未開業時顯示）<input name="kaiReopen" value="${esc(k.reopen || '')}" placeholder="例：2027-01"></label></div>`;
+  <label data-reopen ${k.st === 'rest' || k.st === 'soon' ? '' : 'hidden'}>重開／開業時間<input name="kaiReopen" value="${esc(k.reopen || '未定')}" placeholder="例：2027-01"></label></div>`;
 }
 function readKai(el, old, s) {
   s.stays = [...el.querySelectorAll('.stayrow')].map(r => ({s: r.querySelector('[data-s]').value, e: r.querySelector('[data-e]').value}))
     .filter(x => x.s || x.e).map(x => ({s: x.s || x.e, e: x.e || x.s})).map(x => x.s > x.e ? {s:x.e, e:x.s} : x).sort((a, b) => a.e.localeCompare(b.e));
   s.visited = el.querySelector('[name=kaiVisited]').checked;
-  s.kai = {...old.kai, st: el.querySelector('[name=kaiSt]').value, reopen: el.querySelector('[name=kaiReopen]').value.trim(),
+  s.kai = {...old.kai, st: el.querySelector('[name=kaiSt]').value, reopen: el.querySelector('[name=kaiReopen]').value.trim().replace(/^未定$/, ''),
     restay: !!el.querySelector('[name=restay]')?.checked};
 }
 /* 按「確認儲存」時：決定住過與否、清掉 NEW */
@@ -689,6 +716,8 @@ function bindForm(el, model) {
   };
   el.querySelector('[name=startNow]').onchange = e => el.querySelector('[data-start]').hidden = e.target.checked;
   el.querySelector('[data-stayadd]')?.addEventListener('click', () => el.querySelector('[data-stays]').insertAdjacentHTML('beforeend', stayRow({})));
+  el.querySelector('[data-stays]')?.addEventListener('change', linkStay);
+  el.querySelector('[name=kaiSt]')?.addEventListener('change', e => el.querySelector('[data-reopen]').hidden = !['rest','soon'].includes(e.target.value));
   el.querySelector('[data-stays]')?.addEventListener('click', e => e.target.closest('[data-staydel]')?.parentElement.remove());
   const kindSel = el.querySelector('[data-kind]');
   if (kindSel) bindChain(el, kindSel, el.querySelector('[name=city]'), el.querySelector('[name=country]'), el.querySelector('[name=chain]'), el.querySelector('[data-chainrow]'));
@@ -711,7 +740,8 @@ async function fileJpeg(f) { return toJpeg(await loadImage(f), 700); }
 const srcAttr = p => p.b64 ? `src="data:image/jpeg;base64,${p.b64}"` : `alt="" data-photo="${esc(p.id)}"`;
 const photosHtml = h => `<div class="photos"><div class="pics">${(h.pics || []).map((p, i) => `<div class="picbox ${p.del ? 'del' : i === h.cover ? 'cover' : ''}"><div class="picwrap"><img ${srcAttr(p)}>
   <button type="button" class="picx" data-rm="${i}" aria-label="${p.del ? '復原這張' : '刪除這張'}">${p.del ? '↺' : '✕'}</button></div>
-  <button type="button" class="picset" data-cover="${i}" ${p.del ? 'disabled' : ''}>${!p.del && i === h.cover ? '✓ 縮圖' : '設為縮圖'}</button></div>`).join('')}</div>
+  <button type="button" class="picset" data-cover="${i}" ${p.del ? 'disabled' : ''}>${!p.del && i === h.cover ? '✓ 縮圖' : '設為縮圖'}</button>
+  ${h.pics.length > 1 ? `<div class="picmove"><button type="button" data-mv="${i}" data-to="-1" ${i ? '' : 'disabled'} aria-label="往前移">◀ 前移</button><button type="button" data-mv="${i}" data-to="1" ${i < h.pics.length - 1 ? '' : 'disabled'} aria-label="往後移">後移 ▶</button></div>` : ''}</div>`).join('')}</div>
   <label class="form">加照片（可多選）<input type="file" data-addpics accept="image/*" multiple></label></div>`;
 function bindPhotos(root, h) {
   const box = root.querySelector('.photos');
@@ -722,6 +752,12 @@ function bindPhotos(root, h) {
     const i = +b.dataset.rm, p = h.pics[i];
     p.del = !p.del;
     if (h.pics[h.cover]?.del) { const next = h.pics.findIndex(q => !q.del); if (next >= 0) h.cover = next; }
+    redraw();
+  });
+  box.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.mv, j = i + +b.dataset.to, cover = h.pics[h.cover];
+    [h.pics[i], h.pics[j]] = [h.pics[j], h.pics[i]];
+    h.cover = Math.max(0, h.pics.indexOf(cover));
     redraw();
   });
   box.querySelector('[data-addpics]').onchange = async e => {
@@ -739,6 +775,7 @@ async function save(s, pics, cover = 0, bump = false) {
     clean.photos = kept.filter(p => p.id).map(p => p.id);
     clean.photoId = top?.id || '';
     body.add = add.map(p => p.b64);
+    body.order = kept.map(p => p.id || '+' + add.indexOf(p));
     body.cover = top?.b64 ? add.indexOf(top) : -1;
   }
   const saved = await api('save', body);
@@ -823,20 +860,22 @@ function detail() {
   }).join('');
   const model = {...structuredClone(s), pics: picsOf(s).map(id => ({id})), cover: Math.max(0, picsOf(s).indexOf(s.photoId))};
   const partners = s.pairId ? data.filter(x => x.pairId === s.pairId) : [];
-  view.innerHTML = `${state.added ? doneBar() : ''}<div class="box"><div class="hero">${s.photoId ? pic(s) : ''}${s.visited && s.photoId ? '<span class="stamp">済</span>' : ''}</div>
+  view.innerHTML = `${state.added ? doneBar() : ''}<div class="box">${s.kai ? kaiHeadHtml(s) : ''}<div class="hero">${s.photoId ? pic(s) : ''}${s.visited && s.photoId ? '<span class="stamp">済</span>' : ''}</div>
     ${picsOf(s).length > 1 ? `<div class="gallery">${picsOf(s).map(id => `<img alt="照片" data-photo="${esc(id)}">`).join('')}</div>` : ''}
     <h3>${esc(s.name)}${s.visited ? ` <span class="badge">${T.doneText}${s.visitedDate ? ' ' + slash(s.visitedDate) : ''}</span>` : ''}${expired(s) ? ' <span class="tag">已結束</span>' : ''}</h3>
     ${s.nameLocal && !twPlain(s) ? `<p>${linkify(s.nameLocal)}</p>` : ''}${s.tab === 'buy' && s.price ? `<p>💰 ${linkify(s.price)}</p>` : ''}${s.limited ? `<p>⏳ ${esc(limitText(s))}</p>` : ''}
+    ${s.kai ? kaiLinksHtml(s) : ''}
     <p>${s.tab === 'buy' ? [s.storeName && '🏬 ' + linkify(s.storeName), s.address && '📍 ' + linkify(s.address), s.hours && '🕒 ' + linkify(s.hours)].filter(Boolean).join('<br>') : `📍 ${linkify(s.address || '尚無地址')}<br>🕒 ${linkify(s.hours || '尚無營業時間')}`}${s.restHours ? `<br>💤 休息：${linkify(s.restHours)}` : ''}${s.tab === 'sight' && s.ticket ? `<br>🎫 ${esc(s.ticket)}` : ''}${s.phone ? `<br>📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : ''}</p>
     ${s.note ? `<p class="note">${linkify(s.note)}</p>` : ''}
     ${s.kai ? kaiInfoHtml(s) : `<div class="itemrow"><label class="chk"><input type="checkbox" id="visited" ${s.visited ? 'checked' : ''}>${CARD_CHECK[s.tab]}</label>${s.visited ? `<input type="date" id="vdate" value="${esc(s.visitedDate)}">` : ''}</div>`}
     ${items}
     <div class="row"><a class="btn main" target="_blank" rel="noopener" href="${esc(mapsUrl(s))}">Google Maps</a><a class="btn" target="_blank" rel="noopener" href="${esc(searchUrl(s))}">上網查</a>
-    ${/^https?:\/\//i.test(s.sourceUrl) ? `<a class="btn" target="_blank" rel="noopener" href="${esc(s.sourceUrl)}">原文</a>` : ''}</div></div>
+    ${/^https?:\/\//i.test(s.sourceUrl) && !(s.kai && s.sourceUrl.startsWith(KAI_SITE)) ? `<a class="btn" target="_blank" rel="noopener" href="${esc(s.sourceUrl)}">原文</a>` : ''}</div></div>
     ${partners.length > 1 ? `<div class="box"><b>同一則貼文存了這些（取消勾選＝刪掉那一筆）</b>${partners.map(p => `<label class="chk"><input type="checkbox" checked data-keep="${esc(p.id)}">保留在${TABS[p.tab].label}：${esc(p.name)}</label>`).join('')}</div>` : ''}
-    <details><summary class="editrow"><span class="btn">編輯</span>${justMerged.has(s.id) ? '<span class="mergednote">已合併完畢，此為最新版本</span>' : ''}</summary><div id="edit" class="box">${formHtml(s)}${suppHtml}${photosHtml(model)}<div class="row"><button class="btn main" id="saveBtn">確認儲存</button></div></div></details>
+    <details><summary class="editrow"><span class="btn">編輯</span>${justMerged.has(s.id) ? '<span class="mergednote">已合併完畢，此為最新版本</span>' : ''}</summary><div id="edit" class="box">${formHtml(s)}${suppHtml}${photosHtml(model)}<div class="row saverow"><button class="btn main" id="saveBtn">確認儲存</button></div></div></details>
     ${s.kai && !s.kai.saved ? '' : `<div class="box" style="margin-top:14px"><label class="chk"><input type="checkbox" id="delChk">${s.kai ? '從都道府縣移除（界專區仍保留）' : '刪除這筆'}</label><div class="row"><button class="btn" id="delBtn" disabled>確認${s.kai ? '移除' : '刪除'}</button></div></div>`}`;
   bindDoneBar();
+  kaiBindHead(view); loadArt().catch(() => {});
   const el = $('#edit');
   bindForm(el, model);
   bindPhotos(el, model);
@@ -1401,7 +1440,7 @@ function draftHtml(d, n) {
     ${d.want?.buy ? `<div class="form">${d.want.shop ? '<h2>商品（待買）</h2>' : ''}${d.goods.map((g, k) => merged.has(g) ? `<div hidden>${goodHtml(d)(g, k)}</div>` : goodHtml(d)(g, k)).join('')}</div>` : ''}
     ${suppHtml}
     ${d.want?.buy ? '<div class="row"><button type="button" class="btn" data-more>＋手動新增漏掉的商品</button></div>' : ''}
-    <div class="row"><button class="btn main" data-act="save" ${ok ? '' : 'disabled'}>確認儲存</button><button class="btn" data-act="skip">${d.added ? '刪除這個新增' : oneProduct ? '略過這個商品' : '略過整張'}</button></div></div>`;
+    <div class="row saverow"><button class="btn main" data-act="save" ${ok ? '' : 'disabled'}>確認儲存</button><button class="btn" data-act="skip">${d.added ? '刪除這個新增' : oneProduct ? '略過這個商品' : '略過整張'}</button></div></div>`;
 }
 const productDraft = (d, g, extra = {}) => ({s: structuredClone({...d.s, byTab:undefined, alt:undefined, cmp:undefined, stale:undefined, savedId:undefined, dupChoice:undefined, sameAs:''}),
   main:'buy', want:{shop:false, buy:true}, goods:[g], pics: d.pics.map(p => ({...p})), cover:d.cover, picked:d.picked, keep:true,

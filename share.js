@@ -22,6 +22,7 @@ const text = t => kaiEsc(t).replace(/\n/g, '<br>');
 function home() {
   title.textContent = '界'; backBtn.hidden = true;
   view.innerHTML = kaiPageHtml(list);
+  kaiBindMap(view, list, id => { y = scrollY; history.pushState({id}, ''); detail(id); scrollTo(0, 0); });
   view.querySelectorAll('[data-kai]').forEach(b => b.onclick = () => { y = scrollY; history.pushState({id:b.dataset.kai}, ''); detail(b.dataset.kai); });
 }
 function detail(id) {
@@ -30,15 +31,22 @@ function detail(id) {
   const k = s.kai, stays = kaiStays(s), pics = [...new Set([s.photoId, ...(s.photos || [])].filter(Boolean))];
   const status = {open:'營業中', rest:'休館中（re-open: ' + (kaiWhen(k.reopen) || '未定') + '）', soon:'未開業' + (k.reopen ? '（' + kaiWhen(k.reopen) + '）' : ''), closed:'已閉館'}[k.st];
   title.textContent = s.name; backBtn.hidden = false;
-  view.innerHTML = `<div class="box">${pics.map(p => `<img class="sharepic" alt="照片" data-photo="${kaiEsc(p)}">`).join('')}
-    <h3>${kaiEsc(s.name)}</h3><p>🏨 ${kaiEsc(status)}${s.visited && stays.length ? `<br>🗓 ${stays.map(x => kaiEsc(kaiRange(x))).join('、')}` : ''}</p>
+  view.innerHTML = `<div class="box">${kaiHeadHtml(s)}${pics.map(p => `<img class="sharepic" alt="照片" data-photo="${kaiEsc(p)}">`).join('')}
+    <h3>${kaiEsc(s.name)}</h3>${s.nameLocal ? `<p>${kaiEsc(s.nameLocal)}</p>` : ''}${kaiLinksHtml(s)}<p>🏨 ${kaiEsc(status)}${s.visited && stays.length ? `<br>🗓 ${stays.map(x => kaiEsc(kaiRange(x))).join('、')}` : ''}</p>
     ${s.address ? `<p>📍 ${text(s.address)}</p>` : ''}${s.hours ? `<p>🕒 ${text(s.hours)}</p>` : ''}${s.phone ? `<p>📞 ${text(s.phone)}</p>` : ''}${s.price ? `<p>💰 ${text(s.price)}</p>` : ''}
     ${(s.items || []).length ? `<h2>特色</h2>${s.items.map(i => `<p class="line">・${text(i.name)}</p>`).join('')}` : ''}
     ${s.note ? `<p class="note">${text(s.note)}</p>` : ''}
     <div class="row">${s.address ? `<a class="btn main" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.name + ' ' + s.address)}">Google Maps</a>` : ''}
-    ${/^https:\/\//.test(s.sourceUrl) ? `<a class="btn" target="_blank" rel="noopener noreferrer" href="${kaiEsc(s.sourceUrl)}">官網</a>` : ''}</div></div>`;
+    </div></div>`;
   scrollTo(0, 0);
   loadPhotos().catch(() => {});
+  kaiBindHead(view); loadArt().catch(() => {});
+}
+async function loadArt() {
+  const imgs = [...view.querySelectorAll('img[data-art]')];
+  const need = imgs.map(i => i.dataset.art).filter(id => !photos[id]);
+  if (need.length) Object.assign(photos, await api('sharedArt', {ids: need}));
+  imgs.forEach(i => { if (photos[i.dataset.art]) i.src = photos[i.dataset.art]; });
 }
 backBtn.onclick = () => history.back();
 addEventListener('popstate', e => { if (e.state?.id) detail(e.state.id); else { home(); scrollTo(0, y); } });
