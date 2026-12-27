@@ -9,6 +9,8 @@ const TABS = {
 const CARD_CHECK = {food:'吃過了', shop:'去過了', sight:'去過了', hotel:'住過了', buy:'買到了'};
 // 待買可以用通路代替縣市
 const CHANNELS = ['藥妝店','超商','超市','百貨','網購','不限分店','待確認'];
+/* 通路方格的圖示（自己畫的剪影） */
+const ICONS = {"超商": "<rect x=\"14\" y=\"40\" width=\"58\" height=\"48\" rx=\"3\" /><path d=\"M10 24H76L82 42a9 8 0 0 1-18 0a9 8 0 0 1-18 0a9 8 0 0 1-18 0a9 8 0 0 1-18 0Z\" /><rect x=\"22\" y=\"56\" width=\"20\" height=\"16\" rx=\"2\" fill=\"#fffdf9\"/><rect x=\"50\" y=\"56\" width=\"14\" height=\"32\" rx=\"2\" fill=\"#fffdf9\"/><path d=\"M80 62Q84 57 88 62L98 84Q100 90 93 90H75Q68 90 70 84Z\" /><rect x=\"79\" y=\"78\" width=\"10\" height=\"12\" rx=\"1\" fill=\"#fffdf9\"/>", "超市": "<path d=\"M26 46L44 20\" fill=\"none\" stroke=\"#eec7a0\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M74 46L58 26\" fill=\"none\" stroke=\"#eec7a0\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"62\" cy=\"34\" r=\"11\" /><circle cx=\"73\" cy=\"27\" r=\"10\" /><circle cx=\"78\" cy=\"40\" r=\"9\" /><rect x=\"64\" y=\"36\" width=\"8\" height=\"16\" rx=\"2\" /><path d=\"M30 48L24 24Q38 28 40 48Z\" /><rect x=\"8\" y=\"44\" width=\"84\" height=\"10\" rx=\"4\" /><path d=\"M13 56H87L79 90H21Z\" /><rect x=\"29\" y=\"62\" width=\"5\" height=\"21\" rx=\"2\" fill=\"#fffdf9\"/><rect x=\"42\" y=\"62\" width=\"5\" height=\"21\" rx=\"2\" fill=\"#fffdf9\"/><rect x=\"55\" y=\"62\" width=\"5\" height=\"21\" rx=\"2\" fill=\"#fffdf9\"/><rect x=\"68\" y=\"62\" width=\"5\" height=\"21\" rx=\"2\" fill=\"#fffdf9\"/>", "藥妝店": "<rect x=\"20\" y=\"22\" width=\"20\" height=\"10\" rx=\"3\" /><rect x=\"24\" y=\"30\" width=\"12\" height=\"8\" rx=\"1\" /><rect x=\"12\" y=\"36\" width=\"36\" height=\"52\" rx=\"8\" /><path d=\"M27 52h6v7h7v6h-7v7h-6v-7h-7v-6h7Z\" fill=\"#fffdf9\"/><rect x=\"64\" y=\"14\" width=\"16\" height=\"6\" rx=\"2\" /><rect x=\"68\" y=\"18\" width=\"8\" height=\"14\" rx=\"1\" /><rect x=\"78\" y=\"16\" width=\"10\" height=\"5\" rx=\"2\" /><path d=\"M62 32h20q8 8 8 20v32q0 4-4 4H58q-4 0-4-4V52q0-12 8-20Z\" /><rect x=\"61\" y=\"54\" width=\"22\" height=\"18\" rx=\"3\" fill=\"#fffdf9\"/>", "百貨": "<rect x=\"16\" y=\"14\" width=\"46\" height=\"76\" rx=\"3\" /><rect x=\"28\" y=\"6\" width=\"22\" height=\"10\" rx=\"2\" /><rect x=\"23\" y=\"24\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"23\" y=\"40\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"23\" y=\"56\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"35\" y=\"24\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"35\" y=\"40\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"35\" y=\"56\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"47\" y=\"24\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"47\" y=\"40\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"47\" y=\"56\" width=\"9\" height=\"10\" rx=\"1\" fill=\"#fffdf9\"/><rect x=\"32\" y=\"73\" width=\"14\" height=\"17\" rx=\"1\" fill=\"#fffdf9\"/><path d=\"M62 54a10 12 0 0 1 20 0\" fill=\"none\" stroke=\"#eec7a0\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M54 54H90L94 92H50Z\" stroke=\"#fffdf9\" stroke-width=\"3\"/>", "網購": "<path d=\"M10 38L44 24L80 38L45 52Z\" /><path d=\"M10 43L42 56V90L10 76Z\" /><path d=\"M48 56L80 43V76L48 90Z\" /><path d=\"M62 50L94 76L80 77L87 91L79 95L72 81L63 89Z\" stroke=\"#fffdf9\" stroke-width=\"3\"/>", "不限分店": "<g transform=\"translate(22 70) scale(0.82)\"><path d=\"M0 0C-6 -12 -18 -18 -18 -32a18 18 0 1 1 36 0C18 -18 6 -12 0 0Z\" /><circle cx=\"0\" cy=\"-32\" r=\"7\" fill=\"#fffdf9\"/></g><g transform=\"translate(78 66) scale(0.82)\"><path d=\"M0 0C-6 -12 -18 -18 -18 -32a18 18 0 1 1 36 0C18 -18 6 -12 0 0Z\" /><circle cx=\"0\" cy=\"-32\" r=\"7\" fill=\"#fffdf9\"/></g><g transform=\"translate(50 92) scale(1.3)\"><path d=\"M0 0C-6 -12 -18 -18 -18 -32a18 18 0 1 1 36 0C18 -18 6 -12 0 0Z\" /><circle cx=\"0\" cy=\"-32\" r=\"7\" fill=\"#fffdf9\"/></g>", "待確認": "<path d=\"M29 32C29 16 40 8 52 8c14 0 23 9 23 21c0 9-5 14-11 18c-5 4-6 6-6 15H42c0-13 3-18 10-23c5-4 7-6 7-10c0-4-3-7-8-7c-6 0-9 4-9 10Z\" /><circle cx=\"50\" cy=\"82\" r=\"11\" />"};
 const cityName = c => String(c || '待確認').trim().replace(/臺/g,'台').replace(/県/g,'縣').replace(/静岡/,'靜岡').replace(/広島/,'廣島').replace(/徳島/,'德島').replace(/鹿児島/,'鹿兒島').replace(/沖縄/,'沖繩');
 /* 日本的城市歸到所屬的都道府縣，城市名放到「區」 */
 const JP_CITY = {札幌:'北海道',函館:'北海道',小樽:'北海道',旭川:'北海道',富良野:'北海道',仙台:'宮城縣',さいたま:'埼玉縣',橫濱:'神奈川縣',横浜:'神奈川縣',川崎:'神奈川縣',相模原:'神奈川縣',鎌倉:'神奈川縣',箱根:'神奈川縣',名古屋:'愛知縣',京都:'京都府',大阪:'大阪府',堺:'大阪府',神戶:'兵庫縣',神戸:'兵庫縣',濱松:'靜岡縣',浜松:'靜岡縣',北九州:'福岡縣',那霸:'沖繩縣',那覇:'沖繩縣',金澤:'石川縣',金沢:'石川縣',輕井澤:'長野縣',軽井沢:'長野縣',松本:'長野縣',別府:'大分縣',日光:'栃木縣',仙臺:'宮城縣',新潟:'新潟縣',岡山:'岡山縣',廣島:'廣島縣',福岡:'福岡縣',熊本:'熊本縣',奈良:'奈良縣',長崎:'長崎縣',鹿兒島:'鹿兒島縣',靜岡:'靜岡縣',千葉:'千葉縣'};
@@ -75,7 +77,7 @@ const stack = [];
 async function api(action, body = {}) {
   if (!cfg.url) throw new Error('請先到 ⚙ 設定後端網址和通行碼');
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), action === 'analyze' ? 150000 : 60000);
+  const timer = setTimeout(() => ctl.abort(), action === 'analyze' ? 150000 : action === 'kaiSync' ? 240000 : 60000);
   let j;
   try {
     // text/plain 可避免 CORS 預檢，Apps Script 不支援預檢
@@ -95,9 +97,11 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 9)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 10)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores.map(fixPlace); trips = res.trips;
   store.set('data', data); store.set('trips', trips);
+  typeCfg = res.types || {}; kaiAt = res.kaiAt || ''; shareToken = res.share || '';
+  store.set('types', typeCfg); store.set('kaiAt', kaiAt); store.set('share', shareToken);
   if (state.page !== 'drafts') render();   // 不蓋掉正在填的內容
 }
 
@@ -105,7 +109,12 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 const slash = d => String(d || '').replace(/-/g, '/').replace(/\/0/g, '/');
 const expired = s => s.limited && s.endDate && s.endDate < today();
 const uniq = a => [...new Set(a.filter(Boolean))].sort();
-const typesOf = tab => [...new Set([...TABS[tab].types, ...uniq(data.filter(s => s.tab === tab).flatMap(s => s.categories))])];
+let typeCfg = store.get('types', {});
+const typesOf = tab => [...new Set([...TABS[tab].types.filter(t => !typeCfg[tab]?.hide?.includes(t)), ...(typeCfg[tab]?.add || []), ...uniq(data.filter(s => s.tab === tab).flatMap(s => s.categories))])];
+/* 界的飯店沒編輯過的只在界專區，不出現在都道府縣 */
+const inPref = s => !s.kai || s.kai.saved;
+const kaiList = () => data.filter(s => s.kai);
+let kaiAt = store.get('kaiAt', ''), shareToken = store.get('share', '');
 const limitText = s => {
   if (!s.limited) return '';
   if (expired(s)) return '已結束';
@@ -225,8 +234,8 @@ function render() {
   $('#listbar')?.remove();
   document.body.classList.remove('haslistbar');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
-  $('#title').textContent = {home:'口袋名單', list: state.limited ? state.country + '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
-  ({home, chains, list, group, trip: tripPage, detail, add, drafts: draftsPage, settings})[state.page]();
+  $('#title').textContent = {home:'口袋名單', list: state.limited ? state.country + '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', kai:'界', trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
+  ({home, chains, list, group, kai: kaiPage, trip: tripPage, detail, add, drafts: draftsPage, settings})[state.page]();
   if (state.page === 'home') resumeBar();
 }
 /* 有沒儲存的資料時，首頁上方放一條回去的按鈕 */
@@ -257,7 +266,7 @@ function bindSeals() {
     if (s.visited && !confirm(`取消「${s.name}」的完成章嗎？完成日期會清掉。`)) return;
     b.disabled = true;
     try {
-      await save({id:s.id, visited:!s.visited, visitedDate: s.visited ? '' : today()});
+      await save({id:s.id, visited:!s.visited, visitedDate: s.visited ? '' : today(), ...(s.kai && s.visited ? {stays:[]} : {})});
       const y = scrollY; render(); scrollTo(0, y);
     } catch (e) { b.disabled = false; fail(e); }
   });
@@ -295,12 +304,13 @@ const twPlain = s => countryKey(String(s.country || '').replace(/臺/g,'台')) =
 function home() {
   if (state.tab === 'trips') return tripsHome();
   const tab = state.tab, T = TABS[tab];
-  const mine = data.filter(s => s.tab === tab);
-  if (!mine.length) { view.innerHTML = `<p>還沒有資料。${cfg.url ? '按右下角「＋」新增。' : '先按右上角 ⚙ 完成設定。'}</p>`; return; }
+  const mine = data.filter(s => s.tab === tab && inPref(s));
+  const kai = tab === 'hotel' && cfg.url ? kaiList() : null;
+  if (!mine.length && !kai) { view.innerHTML = `<p>還沒有資料。${cfg.url ? '按右下角「＋」新增。' : '先按右上角 ⚙ 完成設定。'}</p>`; return; }
   const lim = mine.filter(s => s.limited);
   const rank = c => c === '台灣' ? 0 : c === '日本' ? 1 : 2;
-  const countries = uniq(mine.filter(s => !s.limited).map(s => s.country || '其他')).sort((a, b) => rank(a) - rank(b));
-  const tile = (name, sub, attrs, shape, cls = '') => `<button class="tile ${cls}" ${attrs}>${shape ? `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${shape}"/></svg>` : ''}<span>${esc(name)}</span><small>${[].concat(sub).map(esc).join('<br>')}</small></button>`;
+  const countries = uniq([...mine.filter(s => !s.limited).map(s => s.country || '其他'), kai ? '日本' : '']).sort((a, b) => rank(a) - rank(b));
+  const tile = (name, sub, attrs, shape, cls = '', cc = '') => `<button class="tile ${cls}" ${attrs}>${shape ? `<svg viewBox="0 0 100 100" aria-hidden="true">${shape[0] === '<' ? shape : `<path d="${shape}"/>`}</svg>` : ''}${cc ? `<b class="cc">${cc}</b>` : ''}<span>${esc(name)}</span><small>${[].concat(sub).map(esc).join('<br>')}</small></button>`;
   const limTile = c => {
     const all = lim.filter(s => (s.country || '其他') === c), over = all.filter(expired).length, on = all.length - over;
     return tile(c + '限時', [on ? `進行中 ${on}` : '', over ? `已結束 ${over}` : ''].filter(Boolean), `data-limited="${esc(c)}"`, COUNTRY_SHAPES[countryKey(c)], on ? '' : 'over');
@@ -310,15 +320,18 @@ function home() {
   const limCountries = uniq(lim.map(s => s.country || '其他')).sort((a, b) => rank(a) - rank(b));
   if (lim.length) html += `<div class="tiles">${limCountries.map(limTile).join('')}</div>`;
   const order = c => CHANNELS.indexOf(c);   // 縣市在前（-1），通路和待確認排最後
+  const kaiTile = () => { const k = kaiCount(kai); return tile('界', kai.length ? `已住 ${k.done}／${k.total}` : '點我開始', 'data-kaipage', COUNTRY_SHAPES['日本'], 'kaitile'); };
   html += countries.map((c, n) => {
     const here = mine.filter(s => (s.country || '其他') === c && !s.limited);
     const cities = uniq(here.map(cityOf)).sort((a, b) => order(a) - order(b));
-    return `<section id="sec${n}"><h2>${esc(c)}</h2><div class="tiles">` + cities.map(city =>
-      tile(city, `${here.filter(s => cityOf(s) === city).length} ${T.unit}`, `data-country="${esc(c)}" data-city="${esc(city)}"`, shapeOf(c, city))).join('') + '</div></section>';
+    return `<section id="sec${n}"><h2>${esc(c)}</h2><div class="tiles">` + (kai && c === '日本' ? kaiTile() : '') + cities.map(city =>
+      tile(city, `${here.filter(s => cityOf(s) === city).length} ${T.unit}`, `data-country="${esc(c)}" data-city="${esc(city)}"`, CHANNELS.includes(city) ? ICONS[city] : shapeOf(c, city), '',
+        city === '超商' ? {台灣:'TW', 日本:'JP'}[countryKey(c)] || '' : '')).join('') + '</div></section>';
   }).join('');
   if (doneLast && mine.some(s => s.visited)) html += doneSection(tab, mine);
   view.innerHTML = html;
   view.querySelectorAll('[data-city]').forEach(b => b.onclick = () => go({page: CHAINS[b.dataset.city] ? 'chains' : 'list', limited:false, country:b.dataset.country, city:b.dataset.city, chain:'', f:noFilter()}));
+  view.querySelector('[data-kaipage]')?.addEventListener('click', () => go({page:'kai'}));
   view.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => $('#sec' + b.dataset.jump).scrollIntoView({behavior:'smooth'}));
   view.querySelectorAll('[data-limited]').forEach(b => b.onclick = () => go({page:'list', limited:true, country:b.dataset.limited, chain:'', f:noFilter()}));
   bindCards();
@@ -336,10 +349,95 @@ function selBar() {
     if (!await ask(`確定刪除這 ${ids.length} 筆？`, '刪除', '取消')) return;
     busy(e.target, async () => {
       await api('remove', {ids});
-      data = data.filter(x => !ids.includes(x.id)); store.set('data', data);
+      dropLocal(ids);
       state.sel = null; render(); toast(`已刪除 ${ids.length} 筆`);
     });
   };
+}
+
+/* ---------- 星野「界」專區 ---------- */
+const KAI_STATE = {open:'營業中', rest:'休館中', soon:'未開業', closed:'已閉館'};
+function kaiPage() {
+  const list = kaiList();
+  $('#listbar')?.remove();
+  const alerts = list.filter(s => s.kai.suggest || s.kai.missing).map(s => `<div class="box warnbox"><p class="warn">${esc(s.name)}：${s.kai.suggest ? `官網看起來是「${KAI_STATE[s.kai.suggest.st]}」` : '官網的界列表找不到這家了'}，要改嗎？</p>
+    <div class="row">${(s.kai.suggest ? [s.kai.suggest.st] : ['closed','rest']).map(st => `<button type="button" class="btn" data-fix="${esc(s.id)}" data-st="${st}">改成${KAI_STATE[st]}</button>`).join('')}<button type="button" class="btn" data-fix="${esc(s.id)}" data-st="">不用改</button></div></div>`).join('');
+  view.innerHTML = list.length ? `${alerts}${kaiPageHtml(list)}
+    <p class="ksum" style="margin-top:14px"><small>官網清單最後更新：${kaiAt ? kaiSlash(kaiAt) : '還沒成功過'}</small></p>
+    <div class="row"><button type="button" class="btn" data-kaisync>立即更新官網資料</button></div>
+    <div class="box" style="margin-top:14px"><b>唯讀分享（不用登入）</b><div class="row">${shareToken
+      ? '<button type="button" class="btn main" data-share="copy">複製分享連結</button><button type="button" class="btn" data-share="renew">換新連結</button><button type="button" class="btn" data-share="off">停用</button>'
+      : '<button type="button" class="btn main" data-share="on">建立分享連結</button>'}</div>${shareToken ? `<p class="urls">${linkHtml(shareUrl())}</p>` : ''}</div>`
+    : '<p>第一次使用：按下面按鈕匯入界的清單。AI 要逐家讀官網，大約幾分鐘，畫面請先開著。</p><button type="button" class="btn main wide" data-kaisync>匯入界的清單</button>';
+  view.querySelectorAll('[data-kai]').forEach(b => b.onclick = () => go({page:'detail', id:b.dataset.kai}));
+  view.querySelector('[data-kaisync]').onclick = e => busy(e.target, kaiUpdate);
+  view.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => busy(b, async () => {
+    const s = data.find(x => x.id === b.dataset.fix), st = b.dataset.st;
+    const kai = {...s.kai, suggest:null, missing:false};
+    if (st) { kai.st = st; kai.reopen = s.kai.suggest?.reopen || ''; kai.isNew = false; }
+    else if (s.kai.missing) kai.keep = true;
+    await save({id:s.id, kai}); kaiPage();
+  }));
+  view.querySelectorAll('[data-share]').forEach(b => b.onclick = () => busy(b, async () => {
+    const what = b.dataset.share;
+    if (what === 'copy') return navigator.clipboard.writeText(shareUrl()).then(() => toast('已複製'), () => toast('複製不了，請長按下面的連結'));
+    if (what !== 'on' && !await ask(what === 'off' ? '停用後，原本的連結會打不開。' : '換新連結後，舊連結會打不開。', '確定', '取消')) return;
+    shareToken = await api('kaiShare', {off: what === 'off', renew: what === 'renew'}); store.set('share', shareToken); kaiPage();
+  }));
+  loadPhotos().catch(fail);
+}
+const shareUrl = () => new URL('share.html', location.href.split(/[?#]/)[0]).href + '#t=' + shareToken + '&b=' + encodeURIComponent(cfg.url);
+/* 分批做：Apps Script 一次跑不完 */
+async function kaiUpdate() {
+  try {
+    let res = null, first = true;
+    for (let i = 0; i < 40 && (first || res.left); i++) {
+      progress(first ? '讀取官網清單' : `AI 讀飯店頁面，還有 ${res.left} 家`);
+      res = await api('kaiSync', first ? {check:true, budget:30000} : {budget:30000});
+      first = false;
+      if (/額度/.test(res.error)) break;
+    }
+    await refresh();
+    toast(!res.listOk ? '官網清單讀不到，已保留原本的資料' : res.error ? '有部分沒讀到：' + res.error : '更新完成', 7000);
+  } finally { progress(''); }
+}
+const stayRow = st => `<div class="stayrow"><input type="date" data-s value="${esc(st.s || '')}" aria-label="入住日">～<input type="date" data-e value="${esc(st.e || '')}" aria-label="退房日"><button type="button" class="btn" data-staydel aria-label="刪除這次">✕</button></div>`;
+function kaiFormHtml(s) {
+  const k = s.kai, stays = kaiStays(s);
+  return `<div data-kaiform>
+  <label class="chk"><input type="checkbox" name="kaiVisited" ${s.visited ? 'checked' : ''}>住過了</label>
+  <label>入住期間（入住日～退房日）</label><div data-stays>${(stays.length ? stays : [{}]).map(stayRow).join('')}</div>
+  <div class="row"><button type="button" class="btn" data-stayadd>＋再住一次</button></div>
+  ${k.re || k.restay ? `<label class="chk"><input type="checkbox" name="restay" ${k.restay ? 'checked' : ''}>是否重住（重新裝潢過）</label>` : ''}
+  <label>營業狀態<select name="kaiSt">${Object.entries(KAI_STATE).map(([v, t]) => `<option value="${v}" ${k.st === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+  <label>重開／開業時間（休館、未開業時顯示）<input name="kaiReopen" value="${esc(k.reopen || '')}" placeholder="例：2027-01"></label></div>`;
+}
+function readKai(el, old, s) {
+  s.stays = [...el.querySelectorAll('.stayrow')].map(r => ({s: r.querySelector('[data-s]').value, e: r.querySelector('[data-e]').value}))
+    .filter(x => x.s || x.e).map(x => ({s: x.s || x.e, e: x.e || x.s})).map(x => x.s > x.e ? {s:x.e, e:x.s} : x).sort((a, b) => a.e.localeCompare(b.e));
+  s.visited = el.querySelector('[name=kaiVisited]').checked;
+  s.kai = {...old.kai, st: el.querySelector('[name=kaiSt]').value, reopen: el.querySelector('[name=kaiReopen]').value.trim(),
+    restay: !!el.querySelector('[name=restay]')?.checked};
+}
+/* 按「確認儲存」時：決定住過與否、清掉 NEW */
+function finishKai(now, was, el) {
+  const had = kaiStays(was), box = el.querySelector('[name=kaiVisited]').checked;
+  const added = now.stays.length > had.length && (had.length || !was.visited);
+  if (was.visited && !box) { now.visited = false; now.visitedDate = ''; now.stays = []; }
+  else {
+    now.visited = box || now.stays.length > 0;
+    now.visitedDate = now.stays.length ? now.stays[now.stays.length - 1].e : now.visited ? was.visitedDate : '';
+  }
+  const k = {...now.kai, saved:true, isNew:false};
+  if (added) { k.restay = false; k.re = ''; }
+  if (was.kai.st === 'rest' && k.st === 'open' && now.visited && !added) k.re = today().slice(0, 4);
+  if (k.st !== was.kai.st) { k.suggest = null; k.missing = false; }
+  now.kai = k;
+}
+function kaiInfoHtml(s) {
+  const k = s.kai, stays = kaiStays(s);
+  return `<p>🏨 ${KAI_STATE[k.st]}${k.st === 'rest' ? `（re-open: ${esc(kaiWhen(k.reopen) || '未定')}）` : ''}${k.re ? `・${esc(k.re)} 重新裝潢${k.restay ? '，想重住' : ''}` : ''}<br>
+    ${s.visited ? '🗓 住過：' + (stays.length ? stays.map(x => esc(kaiRange(x))).join('、') : '日期未填') : '還沒住過（到下方「編輯」填入住期間）'}</p>`;
 }
 
 /* 超商／超市底下的通路小方格 */
@@ -352,7 +450,7 @@ function chains() {
 }
 
 /* 某個縣市（或限時活動）裡的全部資料 */
-const scope = () => data.filter(s => s.tab === state.tab && (state.limited ? s.limited && (s.country || '其他') === state.country : !s.limited && (s.country || '其他') === state.country && cityOf(s) === state.city && (!state.chain || chainOf(s) === state.chain)));
+const scope = () => data.filter(s => s.tab === state.tab && inPref(s) && (state.limited ? s.limited && (s.country || '其他') === state.country : !s.limited && (s.country || '其他') === state.country && cityOf(s) === state.city && (!state.chain || chainOf(s) === state.chain)));
 function filtered() {
   const f = state.f;
   return scope().filter(s => (!f.district || s.district === f.district) && (!f.area || s.area === f.area) && (!f.type || s.categories.includes(f.type))
@@ -402,7 +500,7 @@ function listBar() {
 }
 /* 點進大方格：沿用來源頁面的範圍和篩選 */
 function group() {
-  const base = state.from === 'list' ? filtered() : data.filter(s => s.tab === state.tab).sort(byNew);
+  const base = state.from === 'list' ? filtered() : data.filter(s => s.tab === state.tab && inPref(s)).sort(byNew);
   const mine = base.filter(s => doneDates(s).some(d => keyOf(d) === state.key));
   const sub = groupLabel(state.key).sub;
   $('#listbar')?.remove(); document.body.classList.remove('haslistbar');
@@ -491,7 +589,7 @@ function formHtml(s, opt = {}) {
   const paste = '<button type="button" class="btn" data-act="paste">貼上地址</button>';
   const searchBtn = '<a class="btn" target="_blank" rel="noopener" data-act="search">上網查</a>';
   return `<div class="form">
-  ${opt.inDraft ? '' : `<label>分頁<select name="tab">${tabOptions(s.tab)}</select></label>`}
+  ${s.kai && !opt.inDraft ? kaiFormHtml(s) : ''}${opt.inDraft || s.kai ? '' : `<label>分頁<select name="tab">${tabOptions(s.tab)}</select></label>`}
   ${inp('name', T.name)}<label data-orig ${twPlain(s) ? 'hidden' : ''}>原名<input name="nameLocal" value="${esc(s.nameLocal)}"></label>${buy ? inp('price','價格') : ''}${inp('country','國家')}${inp('city','縣市／都道府縣')}
   ${buy ? `<label>快速選通路<select data-specsel><option value="">選通路…</option>${options([...CHANNELS, '特定店家'], specific ? '特定店家' : s.city)}</select></label>
   <div data-specbox ${specific ? '' : 'hidden'}>${inp('storeName','店名')}${inp('address','地址')}<div class="row">${tools}${paste}</div></div>` : ''}
@@ -544,6 +642,7 @@ function readForm(el, old) {
     s[k] = rows.filter(r => r.on && r.v).map(r => r.v).join(' ／ ');
   });
   s.categories = [...el.querySelectorAll('[name=cat]:checked')].map(i => i.value);
+  if (el.querySelector('[data-kaiform]')) readKai(el, old, s);
   s.items = el.querySelector('[name=items]').value.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
     const [name, ...ja] = line.split(/[｜|]/).map(x => x.trim());
     const was = (old.items || []).find(i => i.name === name);
@@ -589,6 +688,8 @@ function bindForm(el, model) {
     if (!e.target.checked) { el.querySelectorAll('.dates input[type=date]').forEach(i => i.value = ''); el.querySelector('[name=startNow]').checked = false; el.querySelector('[data-start]').hidden = false; }
   };
   el.querySelector('[name=startNow]').onchange = e => el.querySelector('[data-start]').hidden = e.target.checked;
+  el.querySelector('[data-stayadd]')?.addEventListener('click', () => el.querySelector('[data-stays]').insertAdjacentHTML('beforeend', stayRow({})));
+  el.querySelector('[data-stays]')?.addEventListener('click', e => e.target.closest('[data-staydel]')?.parentElement.remove());
   const kindSel = el.querySelector('[data-kind]');
   if (kindSel) bindChain(el, kindSel, el.querySelector('[name=city]'), el.querySelector('[name=country]'), el.querySelector('[name=chain]'), el.querySelector('[data-chainrow]'));
   bindSpec(el, el.querySelector('[data-specsel]'), el.querySelector('[name=city]'), el.querySelector('[data-specbox]'));
@@ -702,7 +803,12 @@ function mergeInfo(m, r) {
   if (note && !String(m.note || '').includes(note)) m.note = [m.note, note].filter(Boolean).join('\n');
   if (!m.limited && r.limited) Object.assign(m, {limited:true, startDate:r.startDate, endDate:r.endDate});
 }
-async function remove(id) { await api('remove', {id}); data = data.filter(x => x.id !== id); store.set('data', data); }
+/* 界的飯店刪除＝只從都道府縣移除 */
+function dropLocal(ids) {
+  data = data.filter(x => !ids.includes(x.id) || x.kai).map(x => ids.includes(x.id) ? {...x, kai:{...x.kai, saved:false}} : x);
+  store.set('data', data);
+}
+async function remove(id) { await api('remove', {id}); dropLocal([id]); }
 async function busy(btn, fn) { btn.disabled = true; const t = btn.textContent; btn.textContent = '處理中…'; try { await fn(); } catch (e) { fail(e); } finally { btn.disabled = false; btn.textContent = t; } }
 
 function detail() {
@@ -723,13 +829,13 @@ function detail() {
     ${s.nameLocal && !twPlain(s) ? `<p>${linkify(s.nameLocal)}</p>` : ''}${s.tab === 'buy' && s.price ? `<p>💰 ${linkify(s.price)}</p>` : ''}${s.limited ? `<p>⏳ ${esc(limitText(s))}</p>` : ''}
     <p>${s.tab === 'buy' ? [s.storeName && '🏬 ' + linkify(s.storeName), s.address && '📍 ' + linkify(s.address), s.hours && '🕒 ' + linkify(s.hours)].filter(Boolean).join('<br>') : `📍 ${linkify(s.address || '尚無地址')}<br>🕒 ${linkify(s.hours || '尚無營業時間')}`}${s.restHours ? `<br>💤 休息：${linkify(s.restHours)}` : ''}${s.tab === 'sight' && s.ticket ? `<br>🎫 ${esc(s.ticket)}` : ''}${s.phone ? `<br>📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : ''}</p>
     ${s.note ? `<p class="note">${linkify(s.note)}</p>` : ''}
-    <div class="itemrow"><label class="chk"><input type="checkbox" id="visited" ${s.visited ? 'checked' : ''}>${CARD_CHECK[s.tab]}</label>${s.visited ? `<input type="date" id="vdate" value="${esc(s.visitedDate)}">` : ''}</div>
+    ${s.kai ? kaiInfoHtml(s) : `<div class="itemrow"><label class="chk"><input type="checkbox" id="visited" ${s.visited ? 'checked' : ''}>${CARD_CHECK[s.tab]}</label>${s.visited ? `<input type="date" id="vdate" value="${esc(s.visitedDate)}">` : ''}</div>`}
     ${items}
     <div class="row"><a class="btn main" target="_blank" rel="noopener" href="${esc(mapsUrl(s))}">Google Maps</a><a class="btn" target="_blank" rel="noopener" href="${esc(searchUrl(s))}">上網查</a>
     ${/^https?:\/\//i.test(s.sourceUrl) ? `<a class="btn" target="_blank" rel="noopener" href="${esc(s.sourceUrl)}">原文</a>` : ''}</div></div>
     ${partners.length > 1 ? `<div class="box"><b>同一則貼文存了這些（取消勾選＝刪掉那一筆）</b>${partners.map(p => `<label class="chk"><input type="checkbox" checked data-keep="${esc(p.id)}">保留在${TABS[p.tab].label}：${esc(p.name)}</label>`).join('')}</div>` : ''}
     <details><summary class="editrow"><span class="btn">編輯</span>${justMerged.has(s.id) ? '<span class="mergednote">已合併完畢，此為最新版本</span>' : ''}</summary><div id="edit" class="box">${formHtml(s)}${suppHtml}${photosHtml(model)}<div class="row"><button class="btn main" id="saveBtn">確認儲存</button></div></div></details>
-    <div class="box" style="margin-top:14px"><label class="chk"><input type="checkbox" id="delChk">刪除這筆</label><div class="row"><button class="btn" id="delBtn" disabled>確認刪除</button></div></div>`;
+    ${s.kai && !s.kai.saved ? '' : `<div class="box" style="margin-top:14px"><label class="chk"><input type="checkbox" id="delChk">${s.kai ? '從都道府縣移除（界專區仍保留）' : '刪除這筆'}</label><div class="row"><button class="btn" id="delBtn" disabled>確認${s.kai ? '移除' : '刪除'}</button></div></div>`}`;
   bindDoneBar();
   const el = $('#edit');
   bindForm(el, model);
@@ -759,7 +865,7 @@ function detail() {
     try { await save({id:s.id, ...patch}); } catch (e) { fail(e); }
     if (state.page === 'detail' && state.id === s.id) detail();
   };
-  $('#visited').onchange = e => quick(e.target.checked ? {visited:true, visitedDate:today()} : {visited:false, visitedDate:''}, e.target);
+  $('#visited')?.addEventListener('change', e => quick(e.target.checked ? {visited:true, visitedDate:today()} : {visited:false, visitedDate:''}, e.target));
   $('#vdate')?.addEventListener('change', e => quick({visitedDate:e.target.value}, e.target));
   view.querySelectorAll('[data-item]').forEach(b => b.onchange = () => {
     const list = cur().items.map((i, n) => n === +b.dataset.item ? {...i, done:b.checked, date: b.checked ? today() : ''} : i);
@@ -781,11 +887,12 @@ function detail() {
     // 勾選狀態以最新資料為準
     now.items = now.items.map(i => { const w = cur().items.find(x => x.name === i.name); return w ? {...i, done:w.done, date:w.date || ''} : i; });
     now.visited = cur().visited; now.visitedDate = cur().visitedDate;
+    if (now.kai) finishKai(now, cur(), el);
     const saved = await save(now, model.pics, model.cover);
     state.tab = saved.tab; detail(); loadPhotos(); toast('已儲存');
   });
-  $('#delChk').onchange = e => $('#delBtn').disabled = !e.target.checked;
-  $('#delBtn').onclick = e => busy(e.target, async () => { await remove(s.id); back(); toast('已刪除'); });
+  $('#delChk')?.addEventListener('change', e => $('#delBtn').disabled = !e.target.checked);
+  $('#delBtn')?.addEventListener('click', e => busy(e.target, async () => { await remove(s.id); back(); toast(s.kai ? '已移除' : '已刪除'); }));
   loadPhotos().catch(fail);
 }
 
@@ -1437,21 +1544,28 @@ function draftsPage() {
 
 /* ---------- 設定 ---------- */
 function settings() {
-  const custom = Object.entries(TABS).flatMap(([tab, T]) => typesOf(tab).filter(c => !T.types.includes(c)).map(c => ({tab, c})));
+  const all = Object.keys(TABS).flatMap(tab => typesOf(tab).map(c => ({tab, c})));
   view.innerHTML = `<div class="box form"><label>後端網址<input id="url" value="${esc(cfg.url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label>通行碼<input id="pass" type="password" value="${esc(cfg.pass)}"></label><div class="row"><button class="btn main" id="ok">儲存並連線</button></div></div>
-    <div class="box"><b>管理自己新增的類型</b><p><select id="from"><option value="">選一個類型</option>${custom.map((x, n) => `<option value="${n}">${TABS[x.tab].label}：${esc(x.c)}</option>`).join('')}</select></p>
-    <p><input id="to" placeholder="改成（填既有名稱＝合併）"></p><button class="btn" id="ren">套用</button></div>`;
+    <div class="box"><b>管理類型</b><p><select id="from"><option value="">選一個類型</option>${all.map((x, n) => `<option value="${n}">${TABS[x.tab].label}：${esc(x.c)}</option>`).join('')}</select></p>
+    <p><input id="to" placeholder="改成（填既有名稱＝合併）"></p><div class="row"><button class="btn" id="ren">改名</button><button class="btn" id="tdel">刪除這個類型</button></div></div>`;
   $('#ok').onclick = e => busy(e.target, async () => {
     const url = $('#url').value.trim();
     if (!/^https:\/\/script\.google\.com\//.test(url)) throw new Error('網址應該以 https://script.google.com/ 開頭');
     cfg = {url, pass: $('#pass').value}; store.set('cfg', cfg);
     await refresh(); toast('連線成功');
   });
+  const picked = () => { const x = $('#from').value === '' ? null : all[+$('#from').value]; if (!x) throw new Error('請先選類型'); return x; };
+  const change = async (x, to) => { await api('renameType', {tab:x.tab, from:x.c, to}); await refresh(); };
   $('#ren').onclick = e => busy(e.target, async () => {
-    const x = $('#from').value === '' ? null : custom[+$('#from').value], to = $('#to').value.trim();
-    if (!x || !to) throw new Error('請選類型並填新名稱');
-    await api('renameType', {tab:x.tab, from:x.c, to}); await refresh(); toast('已更新');
+    const x = picked(), to = $('#to').value.trim();
+    if (!to) throw new Error('請填新名稱');
+    await change(x, to); toast('已更新');
+  });
+  $('#tdel').onclick = e => busy(e.target, async () => {
+    const x = picked();
+    if (!await ask(`刪除類型「${x.c}」？卡片會保留，只拿掉這個標籤。`, '刪除', '取消')) return;
+    await change(x, ''); toast('已刪除');
   });
 }
 
