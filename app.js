@@ -75,7 +75,7 @@ let doneLast = store.get('doneLast', false);
 const stack = [];
 
 async function api(action, body = {}) {
-  if (!cfg.url) throw new Error('請先到 ⚙ 設定後端網址和通行碼');
+  if (!cfg.url) throw new Error('請先到右上角扳手設定後端網址和通行碼');
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), action === 'analyze' ? 150000 : action === 'kaiSync' ? 240000 : 60000);
   let j;
@@ -97,11 +97,11 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 11)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 12)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores.map(fixPlace); trips = res.trips;
   store.set('data', data); store.set('trips', trips);
-  typeCfg = res.types || {}; kaiAt = res.kaiAt || ''; shareToken = res.share || '';
-  store.set('types', typeCfg); store.set('kaiAt', kaiAt); store.set('share', shareToken);
+  typeCfg = res.types || {}; kaiAt = res.kaiAt || ''; noyaAt = res.noyaAt || ''; shareToken = res.share || '';
+  store.set('types', typeCfg); store.set('kaiAt', kaiAt); store.set('noyaAt', noyaAt); store.set('share', shareToken);
   if (state.page !== 'drafts') render();   // 不蓋掉正在填的內容
 }
 
@@ -113,7 +113,10 @@ let typeCfg = store.get('types', {});
 const typesOf = tab => [...new Set([...TABS[tab].types.filter(t => !typeCfg[tab]?.hide?.includes(t)), ...(typeCfg[tab]?.add || []), ...uniq(data.filter(s => s.tab === tab).flatMap(s => s.categories))])];
 /* 界的飯店沒編輯過的只在界專區，不出現在都道府縣 */
 const inPref = s => !s.kai || s.kai.saved;
-const kaiList = () => data.filter(s => s.kai);
+const brandOf = s => s.kai.brand || 'kai';
+const BRAND = {kai:{name:'界', first:'匯入界的清單'}, noya:{name:'虹夕諾雅', first:'匯入虹夕諾雅的清單'}};
+const kaiList = (brand = 'kai') => data.filter(s => s.kai && brandOf(s) === brand);
+let noyaAt = store.get('noyaAt', '');
 let kaiAt = store.get('kaiAt', ''), shareToken = store.get('share', '');
 const limitText = s => {
   if (!s.limited) return '';
@@ -166,14 +169,14 @@ function blockHtml(key, list) {
 }
 
 const leaveDetail = () => { if (state.page === 'detail') justMerged.delete(state.id); };
-function go(patch) { leaveDetail(); stack.push(structuredClone(state)); Object.assign(state, {added:false, sel:null}, patch); history.pushState({d: stack.length}, ''); render(); scrollTo(0,0); }
+function go(patch) { leaveDetail(); stack.push(structuredClone(state)); Object.assign(state, {added:false, sel:null, q:''}, patch); history.pushState({d: stack.length}, ''); render(); scrollTo(0,0); }
 function back() { leaveDetail(); state = stack.pop() || {...state, page:'home'}; state.sel = null; render(); }
 
 /* ---------- 照片 ---------- */
 const photoDB = 'photos-v1';
 async function cached(id) { try { const r = await (await caches.open(photoDB)).match('/p/' + id); return r ? r.text() : null; } catch { return null; } }
-async function loadPhotos() {
-  const imgs = [...view.querySelectorAll('img[data-photo]')];
+async function loadPhotos(root = view) {
+  const imgs = [...root.querySelectorAll('img[data-photo]')];
   const need = [];
   for (const el of imgs) { const b = await cached(el.dataset.photo); if (b) el.src = 'data:image/jpeg;base64,' + b; else need.push(el); }
   for (let i = 0; i < need.length; i += 12) {
@@ -246,9 +249,10 @@ function render() {
   $('#listbar')?.remove();
   document.body.classList.remove('haslistbar');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
-  $('#title').textContent = {home:'口袋名單', list: state.limited ? state.country + '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', kai:'界', trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
+  $('#title').textContent = {home:'口袋名單', list: state.limited ? state.country + '限時活動' : [state.city, state.chain].filter(Boolean).join('・'), chains: state.city, group: state.page === 'group' ? groupLabel(state.key).title : '', kai: BRAND[state.brand || 'kai'].name, trip:'旅程', detail:'詳細資料', add:'新增收藏', drafts:'確認資料', settings:'設定'}[state.page];
   ({home, chains, list, group, kai: kaiPage, trip: tripPage, detail, add, drafts: draftsPage, settings})[state.page]();
   if (state.page === 'home') resumeBar();
+  showSearch();
 }
 /* 有沒儲存的資料時，首頁上方放一條回去的按鈕 */
 function resumeBar() {
@@ -318,7 +322,8 @@ function home() {
   const tab = state.tab, T = TABS[tab];
   const mine = data.filter(s => s.tab === tab && inPref(s));
   const kai = tab === 'hotel' && cfg.url ? kaiList() : null;
-  if (!mine.length && !kai) { view.innerHTML = `<p>還沒有資料。${cfg.url ? '按右下角「＋」新增。' : '先按右上角 ⚙ 完成設定。'}</p>`; return; }
+  const noya = kai && kaiList('noya');
+  if (!mine.length && !kai) { view.innerHTML = `<p>還沒有資料。${cfg.url ? '按右下角「＋」新增。' : '先按右上角扳手完成設定。'}</p>`; return; }
   const lim = mine.filter(s => s.limited);
   const rank = c => c === '台灣' ? 0 : c === '日本' ? 1 : 2;
   const countries = uniq([...mine.filter(s => !s.limited).map(s => s.country || '其他'), kai ? '日本' : '']).sort((a, b) => rank(a) - rank(b));
@@ -332,7 +337,8 @@ function home() {
   const limCountries = uniq(lim.map(s => s.country || '其他')).sort((a, b) => rank(a) - rank(b));
   if (lim.length) html += `<div class="tiles">${limCountries.map(limTile).join('')}</div>`;
   const order = c => CHANNELS.indexOf(c);   // 縣市在前（-1），通路和待確認排最後
-  const kaiTile = () => { const k = kaiCount(kai); return tile('界', kai.length ? `已住 ${k.done}／${k.total}` : '點我開始', 'data-kaipage', COUNTRY_SHAPES['日本'], 'kaitile'); };
+  const brandTile = (brand, l) => { const k = kaiCount(l); return tile(BRAND[brand].name, l.length ? `已住 ${k.done}／${k.total}` : '點我開始', `data-kaipage="${brand}"`, COUNTRY_SHAPES['日本'], 'kaitile'); };
+  const kaiTile = () => brandTile('kai', kai) + brandTile('noya', noya);
   html += countries.map((c, n) => {
     const here = mine.filter(s => (s.country || '其他') === c && !s.limited);
     const cities = uniq(here.map(cityOf)).sort((a, b) => order(a) - order(b));
@@ -343,7 +349,7 @@ function home() {
   if (doneLast && mine.some(s => s.visited)) html += doneSection(tab, mine);
   view.innerHTML = html;
   view.querySelectorAll('[data-city]').forEach(b => b.onclick = () => go({page: CHAINS[b.dataset.city] ? 'chains' : 'list', limited:false, country:b.dataset.country, city:b.dataset.city, chain:'', f:noFilter()}));
-  view.querySelector('[data-kaipage]')?.addEventListener('click', () => go({page:'kai'}));
+  view.querySelectorAll('[data-kaipage]').forEach(b => b.onclick = () => { kaiView.z = 0; kaiView.cx = null; go({page:'kai', brand:b.dataset.kaipage}); });
   view.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => $('#sec' + b.dataset.jump).scrollIntoView({behavior:'smooth'}));
   view.querySelectorAll('[data-limited]').forEach(b => b.onclick = () => go({page:'list', limited:true, country:b.dataset.limited, chain:'', f:noFilter()}));
   bindCards();
@@ -370,20 +376,20 @@ function selBar() {
 /* ---------- 星野「界」專區 ---------- */
 const KAI_STATE = {open:'營業中', rest:'休館中', soon:'未開業', closed:'已閉館'};
 function kaiPage() {
-  const list = kaiList();
+  const brand = state.brand || 'kai', list = kaiList(brand), at = brand === 'noya' ? noyaAt : kaiAt;
   $('#listbar')?.remove();
-  const alerts = list.filter(s => s.kai.suggest || s.kai.missing).map(s => `<div class="box warnbox"><p class="warn">${esc(s.name)}：${s.kai.suggest ? `官網看起來是「${KAI_STATE[s.kai.suggest.st]}」` : '官網的界列表找不到這家了'}，要改嗎？</p>
+  const alerts = list.filter(s => s.kai.suggest || s.kai.missing).map(s => `<div class="box warnbox"><p class="warn">${esc(s.name)}：${s.kai.suggest ? `官網看起來是「${KAI_STATE[s.kai.suggest.st]}」` : '官網的列表找不到這家了'}，要改嗎？</p>
     <div class="row">${(s.kai.suggest ? [s.kai.suggest.st] : ['closed','rest']).map(st => `<button type="button" class="btn" data-fix="${esc(s.id)}" data-st="${st}">改成${KAI_STATE[st]}</button>`).join('')}<button type="button" class="btn" data-fix="${esc(s.id)}" data-st="">不用改</button></div></div>`).join('');
   view.innerHTML = list.length ? `${alerts}${kaiPageHtml(list)}
-    <p class="ksum" style="margin-top:14px"><small>官網清單最後更新：${kaiAt ? kaiSlash(kaiAt) : '還沒成功過'}</small></p>
+    <p class="ksum" style="margin-top:14px"><small>官網清單最後更新：${at ? kaiSlash(at) : '還沒成功過'}</small></p>
     <div class="row"><button type="button" class="btn" data-kaisync>立即更新官網資料</button></div>
-    <div class="box" style="margin-top:14px"><b>唯讀分享（不用登入）</b><div class="row">${shareToken
+    ${brand !== 'kai' ? '' : `<div class="box" style="margin-top:14px"><b>唯讀分享（不用登入）</b><div class="row">${shareToken
       ? '<button type="button" class="btn main" data-share="copy">複製分享連結</button><button type="button" class="btn" data-share="renew">換新連結</button><button type="button" class="btn" data-share="off">停用</button>'
-      : '<button type="button" class="btn main" data-share="on">建立分享連結</button>'}</div>${shareToken ? `<p class="urls">${linkHtml(shareUrl())}</p>` : ''}</div>`
-    : '<p>第一次使用：按下面按鈕匯入界的清單。AI 要逐家讀官網，大約幾分鐘，畫面請先開著。</p><button type="button" class="btn main wide" data-kaisync>匯入界的清單</button>';
+      : '<button type="button" class="btn main" data-share="on">建立分享連結</button>'}</div>${shareToken ? `<p class="urls">${linkHtml(shareUrl())}</p>` : ''}</div>`}`
+    : `<p>第一次使用：按下面按鈕${BRAND[brand].first}。AI 要逐家讀官網，大約幾分鐘，畫面請先開著。</p><button type="button" class="btn main wide" data-kaisync>${BRAND[brand].first}</button>`;
   view.querySelectorAll('[data-kai]').forEach(b => b.onclick = () => go({page:'detail', id:b.dataset.kai}));
   kaiBindMap(view, list, id => go({page:'detail', id}));
-  view.querySelector('[data-kaisync]').onclick = e => busy(e.target, kaiUpdate);
+  view.querySelector('[data-kaisync]').onclick = e => busy(e.target, () => kaiUpdate(brand));
   view.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => busy(b, async () => {
     const s = data.find(x => x.id === b.dataset.fix), st = b.dataset.st;
     const kai = {...s.kai, suggest:null, missing:false};
@@ -405,12 +411,12 @@ function kaiPage() {
 }
 const shareUrl = () => new URL('share.html', location.href.split(/[?#]/)[0]).href + '#t=' + shareToken + '&b=' + encodeURIComponent(cfg.url);
 /* 分批做：Apps Script 一次跑不完 */
-async function kaiUpdate() {
+async function kaiUpdate(brand) {
   try {
     let res = null, first = true;
     for (let i = 0; i < 40 && (first || res.left); i++) {
       progress(first ? '讀取官網清單' : `AI 讀飯店頁面，還有 ${res.left} 家`);
-      res = await api('kaiSync', first ? {check:true, budget:30000} : {budget:30000});
+      res = await api('kaiSync', first ? {brand, check:true, budget:30000} : {brand, budget:30000});
       first = false;
       if (/額度/.test(res.error)) break;
     }
@@ -433,6 +439,7 @@ function kaiFormHtml(s) {
   const k = s.kai, stays = kaiStays(s);
   return `<div data-kaiform>
   <label class="chk"><input type="checkbox" name="kaiVisited" ${s.visited ? 'checked' : ''}>住過了</label>
+  ${s.visited ? '' : '<p class="khint">還沒住過：填入住期間，按「確認儲存」就會蓋「済」。</p>'}
   <label>入住期間（入住日～退房日）</label><div data-stays>${(stays.length ? stays : [{}]).map(stayRow).join('')}</div>
   <div class="row"><button type="button" class="btn" data-stayadd>＋再住一次</button></div>
   ${k.re || k.restay ? `<label class="chk"><input type="checkbox" name="restay" ${k.restay ? 'checked' : ''}>是否重住（重新裝潢過）</label>` : ''}
@@ -464,7 +471,7 @@ function finishKai(now, was, el) {
 function kaiInfoHtml(s) {
   const k = s.kai, stays = kaiStays(s);
   return `<p>🏨 ${KAI_STATE[k.st]}${k.st === 'rest' ? `（re-open: ${esc(kaiWhen(k.reopen) || '未定')}）` : ''}${k.re ? `・${esc(k.re)} 重新裝潢${k.restay ? '，想重住' : ''}` : ''}<br>
-    ${s.visited ? '🗓 住過：' + (stays.length ? stays.map(x => esc(kaiRange(x))).join('、') : '日期未填') : '還沒住過（到下方「編輯」填入住期間）'}</p>`;
+    ${s.visited ? '🗓 住過：' + (stays.length ? stays.map(x => esc(kaiRange(x))).join('、') : '日期未填') : '還沒住過'}</p>`;
 }
 
 /* 超商／超市底下的通路小方格 */
@@ -871,9 +878,9 @@ function detail() {
     ${items}
     <div class="row"><a class="btn main" target="_blank" rel="noopener" href="${esc(mapsUrl(s))}">Google Maps</a><a class="btn" target="_blank" rel="noopener" href="${esc(searchUrl(s))}">上網查</a>
     ${/^https?:\/\//i.test(s.sourceUrl) && !(s.kai && s.sourceUrl.startsWith(KAI_SITE)) ? `<a class="btn" target="_blank" rel="noopener" href="${esc(s.sourceUrl)}">原文</a>` : ''}</div></div>
+    <details><summary class="editrow"><span class="btn">編輯</span>${justMerged.has(s.id) ? '<span class="mergednote">已合併完畢，此為最新版本</span>' : ''}</summary><div id="edit" class="box">${formHtml(s)}${suppHtml}${photosHtml(model)}<div class="row saverow"><button class="btn main" id="saveBtn">確認儲存</button></div></div>
     ${partners.length > 1 ? `<div class="box"><b>同一則貼文存了這些（取消勾選＝刪掉那一筆）</b>${partners.map(p => `<label class="chk"><input type="checkbox" checked data-keep="${esc(p.id)}">保留在${TABS[p.tab].label}：${esc(p.name)}</label>`).join('')}</div>` : ''}
-    <details><summary class="editrow"><span class="btn">編輯</span>${justMerged.has(s.id) ? '<span class="mergednote">已合併完畢，此為最新版本</span>' : ''}</summary><div id="edit" class="box">${formHtml(s)}${suppHtml}${photosHtml(model)}<div class="row saverow"><button class="btn main" id="saveBtn">確認儲存</button></div></div></details>
-    ${s.kai && !s.kai.saved ? '' : `<div class="box" style="margin-top:14px"><label class="chk"><input type="checkbox" id="delChk">${s.kai ? '從都道府縣移除（界專區仍保留）' : '刪除這筆'}</label><div class="row"><button class="btn" id="delBtn" disabled>確認${s.kai ? '移除' : '刪除'}</button></div></div>`}`;
+    ${s.kai && !s.kai.saved ? '' : `<div class="box" style="margin-top:14px"><label class="chk"><input type="checkbox" id="delChk">${s.kai ? `從地區清單移除（${BRAND[brandOf(s)].name}專區仍保留）` : '刪除這筆'}</label><div class="row"><button class="btn" id="delBtn" disabled>確認${s.kai ? '移除' : '刪除'}</button></div></div>`}</details>`;
   bindDoneBar();
   kaiBindHead(view); loadArt().catch(() => {});
   const el = $('#edit');
@@ -944,7 +951,7 @@ function bindFailures() {
   view.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => { const [f] = failures.splice(+b.dataset.retry, 1); analyze([f.job], true); });
   view.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { const [f] = failures.splice(+b.dataset.drop, 1); if (f.job.keys) dropShared(f.job.keys); render(); });
 }
-function goHome() { leaveDetail(); stack.length = 0; state = {...state, page:'home', tab:'food', added:false, sel:null, f:noFilter()}; render(); scrollTo(0,0); }
+function goHome() { leaveDetail(); stack.length = 0; state = {...state, q:'', page:'home', tab:'food', added:false, sel:null, f:noFilter()}; render(); scrollTo(0,0); }
 function openAdd() { addFrom = {state: structuredClone(state), stack: structuredClone(stack)}; go({page:'add'}); }
 const doneBar = () => `<div class="donebar"><button class="btn" data-done="prev">回上一頁</button><button class="btn main" data-done="more">繼續新增</button><button class="btn" data-done="home">回到首頁</button></div>`;
 function bindDoneBar() {
@@ -1634,6 +1641,63 @@ async function loadDrafts() {
 addEventListener('pagehide', () => keepDrafts());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepDrafts(); });
 
+/* ---------- 搜尋：名稱、原名、類型、地址、備註、品項…任一線索 ---------- */
+const searchBox = $('#q'), results = $('#results');
+const plain = t => String(t || '').toLowerCase().replace(/臺/g, '台').replace(/\s+/g, '');
+const haystack = s => plain([s.name, s.nameLocal, s.country, s.city, s.district, s.area, s.address, s.chain, s.storeName, s.price, s.note, TABS[s.tab]?.label,
+  ...(s.categories || []), ...(s.items || []).flatMap(i => [i.name, i.ja]), ...(s.kai ? [BRAND[brandOf(s)].name, s.kai.zh, s.kai.pref, s.kai.en] : [])].join('|'));
+function findStores(q) {
+  const words = String(q).split(/[\s　]+/).map(plain).filter(Boolean);
+  if (!words.length) return [];
+  const hit = data.filter(s => { const h = haystack(s); return words.every(w => h.includes(w)); });
+  const named = s => words.every(w => plain(s.name + s.nameLocal).includes(w)) ? 0 : 1;
+  return hit.sort((a, b) => named(a) - named(b) || byNew(a, b));
+}
+function showSearch() {
+  const page = state.page, off = page === 'detail', q = off ? '' : state.q || '';
+  $('#searchbar').hidden = off;
+  if (searchBox.value !== q) searchBox.value = q;
+  const on = !!q.trim();
+  results.hidden = !on; view.hidden = on;
+  if (on) { $('#add').hidden = true; $('#tabs').hidden = true; $('#listbar')?.remove(); $('#cmpbar')?.remove(); }
+  if (!on) { results.innerHTML = ''; return; }
+  const found = findStores(q);
+  results.innerHTML = found.length ? `<p class="ksum">找到 ${found.length} 筆</p>` + found.map(s => `<button type="button" class="found" data-found="${esc(s.id)}">${s.photoId ? `<img alt="" data-photo="${esc(s.photoId)}">` : '<span class="noimg">📍</span>'}<span><b>${esc(s.name)}</b><small>${esc([TABS[s.tab].label, chainOf(s) || [s.city, s.district].filter(Boolean).join(' '), ...(s.categories || []).slice(0, 3)].filter(Boolean).join('・'))}</small></span></button>`).join('')
+    : '<p>找不到。換個名稱、地區或類型試試。</p>';
+  results.querySelectorAll('[data-found]').forEach(b => b.onclick = () => go({page:'detail', id:b.dataset.found}));
+  loadPhotos(results).catch(fail);
+}
+searchBox.oninput = () => {
+  if (state.page === 'drafts') keepForms();
+  const had = !!(state.q || '').trim();
+  state.q = searchBox.value;
+  if (had && !state.q.trim()) render(); else showSearch();
+};
+
+/* ---------- 電腦貼上截圖（Ctrl+V） ---------- */
+let lastBox = null;
+document.addEventListener('pointerdown', e => lastBox = e.target.closest('.supp, .photos, [data-n], #edit'), true);
+document.addEventListener('paste', e => {
+  const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
+  if (!files.length || view.hidden) return;
+  let input = $('#files');   // 新增頁
+  if (!input) {
+    const at = e.target.closest?.('.supp, .photos') || (lastBox?.isConnected ? lastBox : null);
+    const scope = at?.closest('.supp') || at?.closest('.photos') || at || view;
+    input = scope.querySelector('[data-sfiles]') && scope.matches?.('.supp') ? scope.querySelector('[data-sfiles]')
+      : scope.querySelector('[data-addpics]') || view.querySelector('[data-addpics]');
+  }
+  if (!input) return toast('在新增、補充資料或編輯頁才能貼上照片');
+  if (input.closest('details:not([open])')) return toast('請先按「編輯」再貼上');
+  e.preventDefault();
+  const box = new DataTransfer();
+  const keep = input.matches('[data-sfiles]') ? [...input.files] : [];
+  [...keep, ...files].forEach(f => box.items.add(f));
+  input.files = box.files;
+  input.dispatchEvent(new Event('change'));
+  toast(input.matches('[data-sfiles]') ? `已貼到補充資料（共 ${box.files.length} 張），按「讓 AI 讀補充資料」` : `已貼上 ${files.length} 張`);
+});
+
 /* ---------- 啟動 ---------- */
 function stepBack() { if (state.page === 'drafts') keepForms(); back(); }
 // 左上角箭頭和手機的「上一頁」走同一條路，一次退一步，不會直接跳出 App
@@ -1642,7 +1706,7 @@ addEventListener('popstate', e => {
   if (stack.length) stepBack();
   else if (e.state?.d) history.back();   // 已經在首頁，跳過用不到的紀錄
 });
-$('#gear').onclick = () => { if (state.page === 'settings') return; if (state.page === 'drafts') keepForms(); go({page:'settings'}); };
+$('#gear').onclick = () => { state.q = ''; if (state.page === 'settings') return showSearch(); if (state.page === 'drafts') keepForms(); go({page:'settings'}); };
 $('#add').onclick = openAdd;
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; state.sel = null; render(); });
 

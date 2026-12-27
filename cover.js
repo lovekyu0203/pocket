@@ -68,7 +68,7 @@ function falling(t,autumn){
 }
 
 /* ---------- 小人 ---------- */
-const SKIN='#fbe0c6',HAIR='#5a4033',M={shirt:'#7fa7b8',pant:'#6d6a75'},F={shirt:'#e79a83',pant:'#f3d7a7'};
+const SKIN='#fbe0c6',HAIR='#5a4033',M={shirt:'#3f5f8a',pant:'#6d6a75'},F={shirt:'#e79a83',pant:'#f3d7a7'};
 function leg(hx,hy,ph,col,len){
   const swing=Math.sin(ph)*.5,lift=Math.max(0,Math.cos(ph))*.75;
   const kx=hx+Math.sin(swing)*len,ky=hy+Math.cos(swing)*len,a=swing-lift;
@@ -77,22 +77,31 @@ function leg(hx,hy,ph,col,len){
   g.beginPath();g.ellipse(fx+5,fy+2,9,5,0,0,TAU);shape(INK,0);
 }
 function arm(sx,sy,hx,hy,col){const ex=(sx+hx)/2,ey=(sy+hy)/2+5;limb([[sx,sy],[ex,ey],[hx,hy]],8,col);circle(hx,hy,6,SKIN,2)}
+function bow(x,y,rot){g.save();g.translate(x,y);g.rotate(rot);
+  for(const k of[-1,1]){g.beginPath();g.moveTo(0,0);g.bezierCurveTo(k*8,-13,k*19,-10,k*17,0);g.bezierCurveTo(k*19,10,k*8,9,0,0);g.closePath();shape('#d62f20',2)}
+  circle(0,0,4.5,'#d62f20',2);g.restore()}
 function sideWalk(t){
-  const ph=t*TAU*1.45,bob=-Math.abs(Math.sin(ph))*5;
+  const ph=t*TAU*1.45;
   const who=[{x:138,s:M,len:34,p:0},{x:252,s:F,len:32,p:.5}];
   const sw=Math.sin(ph)*18;
-  const join=[197,GY-92+bob-Math.abs(sw)*.25];
-  { // 長髮往後飄
-    const hx=who[1].x+4,hy=GY-who[1].len*2-4+bob-84,f=k=>Math.sin(t*9-k)*7;
-    g.beginPath();g.moveTo(hx+12,hy-24);g.bezierCurveTo(hx-28,hy-38,hx-40,hy+2+f(0),hx-66,hy+10+f(1.4));
-    g.bezierCurveTo(hx-48,hy+18+f(1),hx-58,hy+36+f(2.4),hx-70,hy+42+f(3));g.bezierCurveTo(hx-42,hy+48+f(2),hx-18,hy+32,hx-6,hy+14);g.closePath();shape(HAIR);
+  const curve=clamp((2.35-t)/.35),ground=x=>GY+(GY+338-Math.sqrt(340*340-(x-195)*(x-195))-GY)*curve;
+  const stand=(w,ph)=>Math.min(...[[3,0],[-3,Math.PI]].map(([off,add])=>{const q=ph+w.p+add,swing=Math.sin(q)*.5,a=swing-Math.max(0,Math.cos(q))*.75;
+    const fx=w.x+off+(Math.sin(swing)+Math.sin(a))*w.len+5,dy=(Math.cos(swing)+Math.cos(a))*w.len+7;return ground(fx)-dy}));
+  // 前後一小段時間平均，換腳時身體不會頓一下
+  const HIP=who.map(w=>{let sum=0,n=0;for(let i=-8;i<=8;i++){const k=9-Math.abs(i);sum+=stand(w,ph+i*.14)*k;n+=k}return sum/n});
+  const BOB=who.map((w,i)=>HIP[i]-(GY-w.len*2-4)),bob=BOB[1];
+  const join=[197,GY-92+(BOB[0]+BOB[1])/2-Math.abs(sw)*.25];
+  { const hx=who[1].x+4,hy=GY-who[1].len*2-4+bob-84,px=hx-20,py=hy-18;
+    g.save();g.translate(px,py);g.rotate(Math.sin(t*TAU*1.45)*.2);g.translate(-px,-py);
+    g.beginPath();g.moveTo(hx-16,hy-24);g.bezierCurveTo(hx-44,hy-36,hx-56,hy-8,hx-48,hy+20);
+    g.quadraticCurveTo(hx-46,hy+38,hx-54,hy+48);g.bezierCurveTo(hx-30,hy+46,hx-24,hy+18,hx-20,hy-8);g.closePath();shape(HAIR);g.restore();
   }
   // 後面那隻手、後腳
-  who.forEach((w,i)=>{const hip=GY-w.len*2-4+bob,sy=hip-48;
+  who.forEach((w,i)=>{const hip=HIP[i],sy=hip-48;
     if(i===0)arm(w.x,sy,w.x-24-sw,hip-4-Math.abs(sw)*.3,w.s.shirt);
     leg(w.x-3,hip,ph+w.p+Math.PI,w.s.pant,w.len)});
   who.forEach((w,i)=>{
-    const hip=GY-w.len*2-4+bob,sy=hip-48,hx=w.x+4,hy=sy-36;
+    const hip=HIP[i],sy=hip-48,hx=w.x+4,hy=sy-36;
     leg(w.x+3,hip,ph+w.p,w.s.pant,w.len);
     g.beginPath();
     if(i===0)g.roundRect(w.x-16,sy-10,32,62,[14,14,8,8]);else{g.moveTo(w.x-10,sy-9);g.quadraticCurveTo(w.x+16,sy-16,w.x+14,sy+14);g.lineTo(w.x+23,hip+14);g.lineTo(w.x-23,hip+14);g.lineTo(w.x-14,sy+14);g.closePath()}
@@ -100,14 +109,15 @@ function sideWalk(t){
     circle(hx,hy,27,SKIN);
     g.beginPath();
     if(i===0){g.arc(hx,hy,28,Math.PI*.86,Math.PI*1.86);g.quadraticCurveTo(hx+2,hy-6,hx-12,hy-4);g.quadraticCurveTo(hx-18,hy+12,hx-24,hy+13)}
-    else{g.arc(hx,hy,29,Math.PI*.72,Math.PI*1.83);g.quadraticCurveTo(hx+4,hy-8,hx-6,hy+8);g.quadraticCurveTo(hx-12,hy+22,hx-18,hy+22)}
+    else{g.arc(hx,hy,29,Math.PI*.8,Math.PI*1.83);g.quadraticCurveTo(hx+4,hy-8,hx-6,hy+2);g.quadraticCurveTo(hx-10,hy+16,hx-22,hy+17)}
     g.closePath();shape(HAIR);
     circle(hx+14,hy,3,INK,0);
     g.beginPath();g.arc(hx+16,hy+9,6,.3,1.9);shape(null,2);
     circle(hx+7,hy+9,4,'#f3a99a',0);
+    if(i===1)bow(hx-23,hy-19,-.75);
   });
   // 牽著的手與外側手畫在最前面
-  who.forEach((w,i)=>{const hip=GY-w.len*2-4+bob,sy=hip-48;
+  who.forEach((w,i)=>{const hip=HIP[i],sy=hip-48;
     arm(w.x,sy+2,join[0]+(i?5:-5),join[1],w.s.shirt);
     if(i===1)arm(w.x+4,sy,w.x+26+sw,hip-6-Math.abs(sw)*.3,w.s.shirt)});
 }
@@ -122,8 +132,9 @@ function front(t){
     // 被砸到時手微微下沉
     let dip=0;for(const d of DROPS)if(d.side===i){const u=t-d.at-fallTime;if(u>0&&u<.3)dip=Math.max(dip,Math.sin(u/.3*Math.PI)*5)}
     for(const k of[-1,1]){limb([[w.x+k*9,hip],[w.x+k*11,GY-6]],11,w.s.pant);g.beginPath();g.ellipse(w.x+k*13,GY-3,9,5,0,0,TAU);shape(INK,0)}
-    if(i===1){const f=Math.sin(t*3)*3;g.beginPath();g.moveTo(w.x-28,hy-8);g.bezierCurveTo(w.x-34,hy-44,w.x+34,hy-44,w.x+28,hy-8);
-      g.bezierCurveTo(w.x+36,hy+24,w.x+32+f,hy+48,w.x+44+f,hy+66);g.quadraticCurveTo(w.x,hy+50,w.x-44+f,hy+66);g.bezierCurveTo(w.x-32+f,hy+48,w.x-36,hy+24,w.x-28,hy-8);shape(HAIR)}
+    if(i===1){const px=w.x+20,py=hy-22;g.save();g.translate(px,py);g.rotate(Math.sin(t*4)*.09);g.translate(-px,-py);
+      g.beginPath();g.moveTo(w.x+14,hy-26);g.bezierCurveTo(w.x+44,hy-36,w.x+58,hy-4,w.x+48,hy+24);
+      g.quadraticCurveTo(w.x+46,hy+40,w.x+54,hy+48);g.bezierCurveTo(w.x+30,hy+48,w.x+30,hy+20,w.x+24,hy-8);g.closePath();shape(HAIR);g.restore()}
     g.beginPath();
     if(i===0)g.roundRect(w.x-21,sy-11,42,64,[15,15,8,8]);else{g.moveTo(w.x-13,sy-10);g.lineTo(w.x+13,sy-10);g.lineTo(w.x+27,hip+15);g.lineTo(w.x-27,hip+15);g.closePath()}
     shape(w.s.shirt);
@@ -136,6 +147,7 @@ function front(t){
       if(happy){g.beginPath();g.arc(w.x+k*10,hy+4,4,Math.PI*1.1,Math.PI*1.9);shape(null,2.5)}else circle(w.x+k*10,hy+2,3,INK,0);
       circle(w.x+k*17,hy+11,4.5,'#f3a99a',0)}
     g.beginPath();g.arc(w.x,hy+9,6,.35,2.8);shape(null,2);
+    if(i===1)bow(w.x+22,hy-24,.6);
     // 掌心
     g.beginPath();g.moveTo(HANDX[i]-14,HANDY+4+dip);g.quadraticCurveTo(HANDX[i],HANDY+14+dip,HANDX[i]+14,HANDY+4+dip);shape(null,7,INK);shape(null,3.5,SKIN);
   });
