@@ -244,3 +244,6 @@ main#view{min-height:70vh}
 @keyframes blink{0%,100%{background:#fffdf9;color:#3f342c}50%{background:#d9483b;color:#fff}}
 .dupkeep{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.dupkeep .chk{margin:0}
 .dupacts{display:flex;flex-direction:column;gap:10px;margin:14px 0}.dupacts .btn.wide{width:100%;margin:0}.dupacts .row{justify-content:center;gap:12px}
+
+/* v16 */
+.modal p{white-space:pre-line}

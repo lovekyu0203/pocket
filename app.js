@@ -1266,6 +1266,72 @@ async function analyze(jobs) {
   else if (drafts.length) go({page:'drafts'});
   else render();
   if (before && drafts.length > before) view.querySelector(`[data-n="${before}"]`)?.scrollIntoView();
+  await tellDups(before);
+}
+
+/* 這一批裡還沒存的每一筆（店家、景點、飯店或商品） */
+const liveEntries = () => drafts.flatMap((d, i) => d.saved || d.gone ? [] : entries(d).filter(x => !x.owner.savedId).map(x => ({...x, d, i})));
+/* 兩筆新資料像不像：2＝名稱一樣，1＝很像 */
+function likeness(a, b) {
+  if ((a.tab === 'buy') !== (b.tab === 'buy')) return 0;
+  if (a.tab !== 'buy') {
+    const vague = c => !c || c === '待確認' || c === '不限分店';
+    if (norm(a.country) !== norm(b.country)) return 0;
+    if (!vague(a.city) && !vague(b.city) && cityOf(a) !== cityOf(b)) return 0;
+    if (a.district && b.district && a.district !== b.district) return 0;
+  }
+  const names = s => [s.name, s.nameLocal].filter(Boolean).map(norm).filter(Boolean);
+  const grams = s => Array.from({length: s.length - 1}, (_, i) => s.slice(i, i + 2));
+  let near = 0;
+  for (const m of names(a)) for (const n of names(b)) {
+    if (m === n) return 2;
+    const short = m.length < n.length ? m : n, long = short === m ? n : m;
+    if (short.length >= 3 && long.includes(short)) { near = 1; continue; }
+    const x = grams(m), y = grams(n);
+    let hit = 0;
+    for (const g of x) { const i = y.indexOf(g); if (i >= 0) { hit++; y.splice(i, 1); } }
+    if (x.length && 2 * hit / (x.length + grams(n).length) >= .6) near = 1;
+  }
+  return near;
+}
+/* 把後面那筆併進前面那筆（都還沒儲存） */
+function joinDrafts(a, b) {
+  mergeInfo(a.owner, b.owner);
+  addPics(a.d, b.d.pics.filter(p => !p.del && p.b64).map(p => p.b64));
+  if (b.owner === b.d.s) { if (b.d.want) b.d.want.shop = false; else b.d.gone = true; }
+  else b.owner.skip = true;
+  if (b.d.want && !b.d.want.shop && (!b.d.want.buy || !b.d.goods.some(g => !g.skip))) b.d.gone = true;
+  [a.d.s, ...(a.d.goods || [])].forEach(o => o.stale = true);
+}
+const whereName = x => `${TABS[x.tab].label}「${x.name}」`;
+async function tellDups(from) {
+  if (state.page !== 'drafts') return;
+  // 同一批之間
+  const asked = new Set();
+  for (;;) {
+    keepForms();
+    const list = liveEntries();
+    let pair = null;
+    for (let j = 0; j < list.length && !pair; j++) for (let i = 0; i < j && !pair; i++) {
+      const a = list[i], b = list[j], key = `${a.i}:${entryKey(a.d, a)}|${b.i}:${entryKey(b.d, b)}`;
+      if (b.i >= from && a.d !== b.d && !asked.has(key) && likeness(a.s, b.s)) pair = [a, b, key];
+    }
+    if (!pair) break;
+    const [a, b, key] = pair;
+    asked.add(key);
+    const join = await choose(`這兩筆看起來是同一個：\n第 ${a.i + 1} 張 ${whereName(a.s)}\n第 ${b.i + 1} 張 ${whereName(b.s)}`, ['兩張都留', '合併成一張']) === 1;
+    if (join) joinDrafts(a, b);
+    else if (!matchOf(b.s)) b.owner.dupChoice = 'new';
+    const y = scrollY; render(); scrollTo(0, y);   // 不能先讀表單，舊的空欄位會蓋掉剛併進來的內容
+    keepDrafts(false);
+  }
+  // 跟已經存的
+  const found = liveEntries().filter(x => x.i >= from).map(x => ({x, m: matchOf(x.s)})).filter(y => y.m);
+  if (!found.length) return;
+  const lines = found.slice(0, 8).map(({x, m}) => `・「${x.s.name}」${m.exact ? '已存在' : '可能已存在'} ${whereName(m.old)}`);
+  if (found.length > 8) lines.push(`…還有 ${found.length - 8} 筆`);
+  await ask(`有 ${found.length} 筆跟已存的重複：\n${lines.join('\n')}`, '去處理');
+  view.querySelector('.dupbox')?.scrollIntoView({block:'center'});
 }
 
 /* ---------- 重複比對 ---------- */
@@ -1277,7 +1343,13 @@ function matchOf(s) {
     (s.name && norm(x.name) === norm(s.name)) || (s.nameLocal && norm(x.nameLocal) === norm(s.nameLocal))));
   if (same) return {old:same, exact:true};
   const guess = s.sameAs && data.find(x => x.id === s.sameAs && x.tab === s.tab);
-  return guess ? {old:guess, exact:false} : null;
+  if (guess) return {old:guess, exact:false};
+  // 其他分類：店家、景點、飯店之間互相比對（商品只跟商品比）
+  if (s.tab === 'buy') return null;
+  const other = data.find(x => x.tab !== 'buy' && x.tab !== s.tab && !(x.kai && !x.kai.saved) && samePlace(x, s) &&
+    ((s.name && norm(x.name) === norm(s.name)) || (s.nameLocal && norm(x.nameLocal) === norm(s.nameLocal))))
+    || (s.sameAs && data.find(x => x.id === s.sameAs && x.tab !== 'buy'));
+  return other ? {old:other, exact:false, cross:true} : null;
 }
 const specHtml = g => `<label>快速選通路<select data-gch><option value="">選通路…</option>${options([...CHANNELS, '特定店家'], g.specific ? '特定店家' : g.city)}</select></label>
   <div data-specbox ${g.specific ? '' : 'hidden'}><label>店名<input data-gf="storeName" value="${esc(g.storeName)}"></label><label>地址<input data-gf="address" value="${esc(g.address)}"></label>
@@ -1330,11 +1402,12 @@ function cmpValues(s, pics) {
 function cmpFor(x) {
   const o = x.owner, old = x.m.old;
   if (!o.cmp || o.cmp.id !== old.id) {
-    o.cmp = {id:old.id, tab:x.s.tab, n: cmpValues(x.s, x.pics), o: cmpValues(old, picsOf(old).map(id => ({id}))), on:{}, cover:'', flag:false};
+    const mine = x.m.cross ? {...x.s, tab:old.tab, categories: (x.s.categories || []).filter(c => old.tab === 'food' || typesOf(old.tab).includes(c))} : x.s;
+    o.cmp = {id:old.id, tab:old.tab, n: cmpValues(mine, x.pics), o: cmpValues(old, picsOf(old).map(id => ({id}))), on:{}, cover:'', flag:false};
     o.stale = false;
   } else if (o.stale) {
     // 讀了補充資料：左邊換成最新內容
-    const next = cmpValues(x.s, x.pics);
+    const next = cmpValues(x.m.cross ? {...x.s, tab:old.tab, categories: (x.s.categories || []).filter(c => old.tab === 'food' || typesOf(old.tab).includes(c))} : x.s, x.pics);
     next.pics = next.pics.map(p => o.cmp.n.pics.find(q => q.b64 === p.b64) || p);
     next.pics.push(...o.cmp.n.pics.filter(p => !next.pics.some(q => q.b64 === p.b64)));
     next.categories = next.categories.map(c => o.cmp.n.categories.find(q => q.v === c.v) || c);
@@ -1585,12 +1658,15 @@ async function saveDraft(n) {
     let res;
     if (x.dup) {
       d.merged = true;
+      if (s.tab !== x.dup.tab) s.tab = x.dup.tab;
       const r = cmpResult(x.owner.cmp, x.dup, s);
       res = await save(r.body, r.pics, r.cover, true);
       justMerged.add(res.id);
     } else res = await save(s, x.pics, x.cover);
     saved.push(res);
     x.owner.savedId = res.id;
+    const twin = !x.dup && x.owner.dupChoice === 'new' && dups.find(y => y.owner === x.owner);
+    if (twin) { try { await api('dupKeep', {ids:[res.id, twin.m.old.id]}); await refresh(); } catch { toast('「兩邊都要留」沒有記成功，之後掃描可能會再問一次', 5000); } }
   }
   d.saved = saved;
   // 其他張表單上還沒存的修改不能被重畫蓋掉，所以只收合這一張
@@ -1635,7 +1711,7 @@ function draftHtml(d, n) {
     const k = entryKey(d, x), c = choiceOf(x.owner, x.m);
     return `<div class="dupbox"><div>${x.m.exact ? '此項已收藏過' : '此項疑似已收藏過'}</div><div>${TABS[x.m.old.tab].label}「${esc(x.m.old.name)}」（${esc(chainOf(x.m.old) || x.m.old.city)}）</div>
       <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="merge" ${c === 'merge' ? 'checked' : ''}>合併</label>
-      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="new" ${c === 'new' ? 'checked' : ''}>另外存</label>
+      <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="new" ${c === 'new' ? 'checked' : ''}>${x.m.cross ? '兩邊都要留' : '另外存'}</label>
       <label class="chk"><input type="radio" name="dup${n}_${k}" data-dup="${k}" value="drop">放棄新增</label></div>`
       + (c === 'merge' ? cmpHtml(cmpFor(x), k) : '');
   }).join('');
