@@ -106,7 +106,7 @@ const progress = msg => { const p = $('#progress'); p.textContent = msg || ''; p
 
 async function refresh() {
   const res = await api('list');
-  if (!(res.v >= 14)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
+  if (!(res.v >= 17)) throw new Error('後端還是舊版：請把新的 Code.gs 貼上並部署「新版本」');
   data = res.stores.map(fixPlace); trips = res.trips;
   store.set('data', data); store.set('trips', trips);
   dups = res.dups || []; dupAt = res.dupAt || ''; store.set('dups', dups);
@@ -120,7 +120,21 @@ const slash = d => String(d || '').replace(/-/g, '/').replace(/\/0/g, '/');
 const expired = s => s.limited && s.endDate && s.endDate < today();
 const uniq = a => [...new Set(a.filter(Boolean))].sort();
 let typeCfg = store.get('types', {});
-const typesOf = tab => [...new Set([...TABS[tab].types.filter(t => !typeCfg[tab]?.hide?.includes(t)), ...(typeCfg[tab]?.add || []), ...uniq(data.filter(s => s.tab === tab).flatMap(s => s.categories))])];
+const groupList = tab => { const g = typeCfg[tab]?.groups; return g ? [...g.filter(x => x !== '其他'), '其他'] : null; };
+const typesOf = tab => [...new Set([...TABS[tab].types.filter(t => !typeCfg[tab]?.hide?.includes(t)), ...(typeCfg[tab]?.add || []), ...(groupList(tab) || []).filter(g => g !== '其他'),
+  ...uniq(data.filter(s => s.tab === tab).flatMap(s => s.categories))])];
+/* 沒指定大分類的類型（多半是 AI 新給的）用名稱猜 */
+const GUESS = [[/拉麵|壽司|丼|日式|日本/, '日式料理'], [/韓/, '韓式料理'], [/台式|台灣/, '台式料理'], [/中式|蒙古|新疆|川菜|粵|湘|上海|北京/, '中式料理'],
+  [/泰|越南|印度|印尼|馬來|墨西哥|中東/, '異國料理'], [/義|法式|西式|披薩|漢堡|牛排|美式/, '西式料理'], [/麵包|可頌|貝果|吐司|司康/, '麵包'], [/蛋糕|甜|冰|派|布丁|鬆餅|菓子/, '甜點'],
+  [/鍋/, '鍋物'], [/飲|茶|咖啡|酒吧/, '飲料']];
+function groupOf(tab, c) {
+  const list = groupList(tab);
+  if (!list) return null;
+  if (c !== '其他' && list.includes(c)) return c;
+  const set = typeCfg[tab].of?.[c] || GUESS.find(([re]) => re.test(c))?.[1];
+  return list.includes(set) ? set : '其他';
+}
+const hasType = (s, t) => s.categories.some(c => c === t || (t !== '其他' && groupOf(s.tab, c) === t) || (t === '其他' && groupOf(s.tab, c) === '其他'));
 /* 界的飯店沒編輯過的只在界專區，不出現在都道府縣 */
 const inPref = s => !s.kai || s.kai.saved;
 const brandOf = s => s.kai.brand || 'kai';
@@ -565,7 +579,7 @@ function chains() {
 const scope = () => data.filter(s => s.tab === state.tab && inPref(s) && (state.limited ? s.limited && (s.country || '其他') === state.country : !s.limited && (s.country || '其他') === state.country && cityOf(s) === state.city && (!state.chain || chainOf(s) === state.chain)));
 function filtered() {
   const f = state.f;
-  return scope().filter(s => (!f.district || s.district === f.district) && (!f.area || s.area === f.area) && (!f.type || s.categories.includes(f.type))
+  return scope().filter(s => (!f.district || s.district === f.district) && (!f.area || s.area === f.area) && (!f.type || hasType(s, f.type))
     && (!f.trip || doneDates(s).some(d => keyOf(d) === 't:' + f.trip))).sort(byNew);
 }
 function list() {
@@ -577,13 +591,18 @@ function list() {
   view.innerHTML = `<div class="filters stick">
     <select data-f="district">${options(uniq(base.map(s => s.district)), f.district, '全部區域')}</select>
     <select data-f="area">${options(uniq(inDistrict.map(s => s.area)), f.area, '全部商圈')}</select>
-    <select data-f="type">${options(uniq(inDistrict.flatMap(s => s.categories)), f.type, '全部類型')}</select>
+    <button type="button" class="typebtn" data-typefilter>${esc(f.type || '全部類型')} ▾</button>
     ${trips.length ? `<select data-f="trip"><option value="">全部旅程</option>${trips.map(t => `<option value="${esc(t.id)}" ${f.trip === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
     <label class="chk"><input type="checkbox" data-f="all" ${f.all ? 'checked' : ''}>看全部</label>${shown.length || state.sel ? selButton() : ''}
     ${state.sel && state.limited && shown.some(expired) ? '<button type="button" class="btn" data-allover>全選已結束</button>' : ''}
     ${state.sel ? '' : '<span class="lphint">長按卡片複製名稱並google</span>'}</div>
     ${split && shown.length && !top.length ? '<p>沒有未完成的。</p>' : ''}${gridHtml(top)}${split ? doneSection(tab, shown) : ''}
     ${shown.length ? '' : '<p>沒有符合的資料。</p>'}`;
+  view.querySelector('[data-typefilter]').onclick = async () => {
+    const t = await pickType(tab, uniq(inDistrict.flatMap(s => s.categories)), f.type);
+    if (t == null) return;
+    state.f.type = t; if (state.sel) state.sel = []; list();
+  };
   view.querySelectorAll('[data-f]').forEach(el => el.onchange = () => {
     state.f[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.f === 'district') state.f.area = state.f.type = '';
@@ -692,7 +711,6 @@ const chainOptions = (kind, country, value) => options(chainList(kind, country),
 /* 表單：確認頁和編輯頁共用 */
 function formHtml(s, opt = {}) {
   const T = TABS[s.tab];
-  const all = [...new Set([...typesOf(s.tab), ...(s.categories || [])])];
   const inp = (k, label) => s.alt?.[k] ? altHtml(k, s.alt[k]) : `<label>${label}<input name="${k}" value="${esc(s[k])}"></label>`;
   const kind = CHAINS[cityName(s.city)] ? cityName(s.city) : '';
   const store = ['food','shop','buy'].includes(s.tab);
@@ -711,8 +729,7 @@ function formHtml(s, opt = {}) {
   ${spot('district','區／鄉鎮市')}${spot('area','商圈')}
   ${buy ? `<div class="row">${searchBtn}</div>` : `${inp('address','地址')}<div class="row">${tools}${searchBtn}${paste}</div>`}
   ${spot('hours','營業時間')}${spot('restHours','休息時間')}${s.tab === 'sight' ? inp('ticket','門票價格') : ''}${spot('phone','電話')}
-  <label>類型（可複選）</label><div class="cats">${all.map(c => catHtml(c, (s.categories || []).includes(c))).join('')}</div>
-  <div class="row"><input name="newType" placeholder="新增類型"><button type="button" class="btn" data-act="addType">加入</button></div>
+  ${pickerHtml(s.tab, s.categories || [], 'name="cat"')}
   <label>${T.items}（一行一個；原文放在｜後面）<textarea name="items" rows="4">${esc((s.items || []).map(i => i.ja ? `${i.name}｜${i.ja}` : i.name).join('\n'))}</textarea></label>
   <label class="chk"><input type="checkbox" name="limited" ${s.limited ? 'checked' : ''}>限時活動</label>
   <div class="dates" ${s.limited ? '' : 'hidden'}>
@@ -736,7 +753,6 @@ function bindChain(box, kindSel, cityInput, countryInput, chainSel, row) {
 
 const tabOptions = tab => Object.entries(TABS).map(([k, x]) => `<option value="${k}" ${tab === k ? 'selected' : ''}>${x.label}</option>`).join('');
 const PHOTO_INPUT = '<label>自選照片<input type="file" name="custom" accept="image/*"></label>';
-const catHtml = (c, on) => `<label class="chk"><input type="checkbox" name="cat" value="${esc(c)}" ${on ? 'checked' : ''}>${esc(c)}</label>`;
 
 /* 畫面上沒有的欄位（例如非景點的門票）保留原值 */
 function readForm(el, old) {
@@ -788,13 +804,6 @@ function bindForm(el, model) {
   liveLink(el.querySelector('[data-act=search]'), () => searchUrl(now()));
   el.querySelector('[data-act=paste]').onclick = async () => {
     try { (el.querySelector('[name=address]') || el.querySelector('[data-alt=address] [data-v]')).value = (await navigator.clipboard.readText()).trim(); } catch { toast('無法讀剪貼簿，請長按欄位貼上'); }
-  };
-  el.querySelector('[data-act=addType]').onclick = () => {
-    const i = el.querySelector('[name=newType]'), c = i.value.trim();
-    if (!c) return;
-    const found = [...el.querySelectorAll('[name=cat]')].find(x => x.value === c);
-    if (found) found.checked = true; else el.querySelector('.cats').insertAdjacentHTML('beforeend', catHtml(c, true));
-    i.value = '';
   };
   el.querySelector('[name=limited]').onchange = e => {
     el.querySelector('.dates').hidden = !e.target.checked;
@@ -1364,8 +1373,7 @@ const goodHtml = d => (g, k) => g.skip
   <label>哪裡買（縣市或通路）<input data-gf="city" value="${esc(g.city)}"></label>
   ${specHtml(g)}
   <label data-chainrow ${CHAINS[g.city] ? '' : 'hidden'}>哪一家<select data-gf="chain">${chainOptions(g.city, g.country, g.chain)}</select></label>
-  <label>類型（可複選）</label><div class="cats">${[...new Set([...typesOf('buy'), ...g.categories])].map(c => `<label class="chk"><input type="checkbox" data-gcat value="${esc(c)}" ${g.categories.includes(c) ? 'checked' : ''}>${esc(c)}</label>`).join('')}</div>
-  <div class="row"><input data-gnew placeholder="新增類型"><button type="button" class="btn" data-gadd>加入</button></div>
+  ${pickerHtml('buy', g.categories, 'data-gcat')}
   <label>原因與備註<textarea data-gf="memo" rows="3">${esc([g.note, ...g.items.map(i => i.ja ? `${i.name}｜${i.ja}` : i.name)].filter(Boolean).join('\n'))}</textarea></label>
   </div>`;
 /* 原因與備註欄：「購買店家」那行存成備註，其他每行一項 */
@@ -1833,13 +1841,6 @@ function draftsPage() {
       city.addEventListener('change', sync);
       const field = k => box.querySelector(`[data-gf=${k}]`).value.trim();
       liveLink(box.querySelector('[data-gmaps]'), () => mapsUrl({tab:'buy', name:field('name'), storeName:field('storeName'), address:field('address'), city:field('city')}));
-      box.querySelector('[data-gadd]').onclick = () => {
-        const c = box.querySelector('[data-gnew]').value.trim();
-        if (!c) return;
-        readDraft(el, d);
-        if (!d.goods[k].categories.includes(c)) d.goods[k].categories.push(c);
-        redrawDrafts2();
-      };
     });
     el.querySelector('[data-more]')?.addEventListener('click', () => {
       keepForms();
@@ -1873,11 +1874,8 @@ function draftsPage() {
 
 /* ---------- 設定 ---------- */
 function settings() {
-  const all = Object.keys(TABS).flatMap(tab => typesOf(tab).map(c => ({tab, c})));
   view.innerHTML = `<div class="box form"><label>後端網址<input id="url" value="${esc(cfg.url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label>通行碼<input id="pass" type="password" value="${esc(cfg.pass)}"></label><div class="row"><button class="btn main" id="ok">儲存並連線</button></div></div>
-    <div class="box"><b>管理類型</b><p><select id="from"><option value="">選一個類型</option>${all.map((x, n) => `<option value="${n}">${TABS[x.tab].label}：${esc(x.c)}</option>`).join('')}</select></p>
-    <p><input id="to" placeholder="改成（填既有名稱＝合併）"></p><div class="row"><button class="btn" id="ren">改名</button><button class="btn" id="tdel">刪除這個類型</button></div></div>
     <div class="box"><b>重複資料</b><p><small>每月 1 號自動掃一次${dupAt ? `，上次：${slash(dupAt)}` : ''}</small></p>
     <div class="row"><button class="btn main" id="dupScan">找重複資料</button>${pendingDups().length ? `<button class="btn" id="dupGo">還有 ${pendingDups().length} 組待處理</button>` : ''}</div></div>`;
   $('#dupScan').onclick = e => busy(e.target, async () => {
@@ -1893,17 +1891,202 @@ function settings() {
     cfg = {url, pass: $('#pass').value}; store.set('cfg', cfg);
     await refresh(); toast('連線成功');
   });
-  const picked = () => { const x = $('#from').value === '' ? null : all[+$('#from').value]; if (!x) throw new Error('請先選類型'); return x; };
-  const change = async (x, to) => { await api('renameType', {tab:x.tab, from:x.c, to}); await refresh(); };
-  $('#ren').onclick = e => busy(e.target, async () => {
-    const x = picked(), to = $('#to').value.trim();
-    if (!to) throw new Error('請填新名稱');
-    await change(x, to); toast('已更新');
-  });
-  $('#tdel').onclick = e => busy(e.target, async () => {
-    const x = picked();
-    if (!await ask(`刪除類型「${x.c}」？卡片會保留，只拿掉這個標籤。`, '刪除', '取消')) return;
-    await change(x, ''); toast('已刪除');
+}
+
+/* ---------- 類型選擇：分大分類、就地新增與編輯 ---------- */
+const PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>';
+const FLAT = '*';   // 沒有大分類的分頁，整份清單當一組
+const jget = (el, k, d) => { try { return JSON.parse(el.dataset[k]) ?? d; } catch { return d; } };
+function pickerHtml(tab, chosen, attr) {
+  return `<div class="picker" data-ptab="${tab}" data-attr="${esc(attr)}">${pickerBody(tab, attr, new Set(chosen), {open:[...new Set(chosen.map(c => groupOf(tab, c)))]})}</div>`;
+}
+function pickerBody(tab, attr, on, ui) {
+  const groups = groupList(tab), all = [...new Set([...typesOf(tab), ...on])];
+  const box = c => `<input type="checkbox" ${attr} value="${esc(c)}" ${on.has(c) ? 'checked' : ''}>`;
+  const chk = c => `<label class="chk">${box(c)}<span>${esc(c)}</span></label>`;
+  const pen = g => `<button type="button" class="pen" data-pen="${esc(g)}" aria-label="編輯">${PEN}</button>`;
+  const addRow = g => ui.adding === g
+    ? `<div class="row addrow"><input data-newname placeholder="${g === '+' ? '大分類名稱' : '類型名稱'}"><button type="button" class="btn main" data-addok="${esc(g)}">加入</button></div>`
+    : `<button type="button" class="addlink" data-add="${esc(g)}">＋ 新增${g === '+' ? '大分類' : '類型'}</button>`;
+  const moveSel = cur => groups ? `<select data-move aria-label="搬到">${groups.map(x => `<option value="${esc(x)}" ${x === cur ? 'selected' : ''}>${x === cur ? '搬移' : '→ ' + esc(x)}</option>`).join('')}</select>` : '';
+  const editRow = (name, g) => `<div class="erow" data-old="${esc(name)}"><input data-ename value="${esc(name)}">${moveSel(g)}<button type="button" class="tx" data-del aria-label="刪除">×</button></div>`;
+  const editing = (g, items) => `${items.map(c => `<span hidden>${box(c)}</span>`).join('')}<div class="erows">${items.map(c => editRow(c, g)).join('')}</div>
+    <button type="button" class="addlink" data-erow="${esc(g)}">＋ 新增類型</button>
+    <div class="row end"><button type="button" class="btn" data-cancel>取消</button><button type="button" class="btn main" data-save="${esc(g)}">儲存</button></div>`;
+  if (!groups) {
+    const items = all;
+    return ui.edit === FLAT
+      ? `<div class="grp editing">${editing(FLAT, items)}</div>`
+      : `<div class="grp"><div class="ghead"><span class="gname plain">類型（可複選）</span>${pen(FLAT)}</div><div class="subs">${items.map(chk).join('')}</div>${addRow(FLAT)}</div>`;
+  }
+  const chosen = [...on];
+  const sel = chosen.length ? `<div class="tsel">已選：${chosen.map(c => `<button type="button" data-unpick="${esc(c)}">${esc(c)} ✕</button>`).join('')}</div>` : '';
+  return `<div class="plabel">類型（可複選）</div>${sel}` + groups.map(g => {
+    const other = g === '其他', items = all.filter(c => groupOf(tab, c) === g && (other || c !== g));
+    const open = other || (ui.open || []).includes(g) || ui.edit === g;
+    const n = items.filter(c => on.has(c)).length + (!other && on.has(g) ? 1 : 0);
+    if (ui.edit === g) return `<div class="grp editing">${other ? '<div class="ghead"><span class="gname">其他</span></div>'
+      : `<div class="ghead">${`<span hidden>${box(g)}</span>`}<input data-gname value="${esc(g)}"><button type="button" class="gdel" data-gdel>刪除大類</button></div>`}${editing(g, items)}</div>`;
+    return `<div class="grp" data-group="${esc(g)}"><div class="ghead">${other ? '' : box(g)}
+      <button type="button" class="gname" ${other ? 'disabled' : `data-fold="${esc(g)}"`}>${esc(g)}${n ? `<small>已選 ${n}</small>` : ''}${other ? '' : `<em>${open ? '▾' : '▸'}</em>`}</button>${open ? pen(g) : ''}</div>
+      <div class="subs" ${open ? '' : 'hidden'}>${items.map(chk).join('')}</div>${open ? addRow(g) : ''}</div>`;
+  }).join('') + addRow('+');
+}
+const pickerOn = p => new Set([...p.querySelectorAll('input[type=checkbox][value]:checked')].map(i => i.value));
+/* 重畫一個（保留勾選、展開狀態）；map 是改名／刪除對照 */
+function redrawPicker(p, {on = pickerOn(p), ui = jget(p, 'ui', null), map = {}} = {}) {
+  if (!ui) ui = {open:[...p.querySelectorAll('[data-group]')].filter(g => !g.querySelector('.subs').hidden).map(g => g.dataset.group)};
+  const next = new Set([...on].map(c => c in map ? map[c] : c).filter(Boolean));
+  p.dataset.ui = JSON.stringify(ui);
+  p.innerHTML = pickerBody(p.dataset.ptab, p.dataset.attr, next, ui);
+}
+/* 同一頁其他幾筆也跟著更新；正在打字改名的那一個不動 */
+function redrawOthers(me, tab, map = {}) {
+  document.querySelectorAll(`.picker[data-ptab="${tab}"]`).forEach(p => { if (p !== me && !jget(p, 'ui', {}).edit) redrawPicker(p, {map}); });
+}
+const cloneCfg = tab => { const c = JSON.parse(JSON.stringify(typeCfg[tab] || {})); c.hide ||= []; c.add ||= []; if (c.groups) c.of ||= {}; return c; };
+let typeSaving = Promise.resolve();
+function pushTypes(tab, cfgNew, map = {}) {
+  typeCfg = {...typeCfg, [tab]: cfgNew}; store.set('types', typeCfg);
+  const sent = typeSaving.then(() => api('saveTypes', {tab, map, cfg:cfgNew}));
+  typeSaving = sent.catch(() => {});
+  return sent;
+}
+/* 已經在畫面上、還沒存的資料也要跟著改名 */
+function applyMap(tab, map) {
+  const fix = list => [...new Set((list || []).map(c => c in map ? map[c] : c).filter(Boolean))];
+  data.forEach(s => { if (s.tab === tab) s.categories = fix(s.categories); });
+  drafts.forEach(d => { for (const o of [d.s, ...(d.goods || [])]) if (o && (tab === 'buy' ? d.goods?.includes(o) || o.tab === 'buy' : o.tab === tab)) o.categories = fix(o.categories); });
+  if (state.f?.type && state.f.type in map) state.f.type = map[state.f.type];
+}
+function addType(p, group, name) {
+  const tab = p.dataset.ptab, c = cloneCfg(tab), on = pickerOn(p), ui = {open:[...p.querySelectorAll('[data-group]')].filter(g => !g.querySelector('.subs').hidden).map(g => g.dataset.group)};
+  c.hide = c.hide.filter(x => x !== name);
+  if (group === '+') {
+    if (name === '其他' || c.groups.includes(name)) return toast('已經有這個大分類');
+    c.groups.push(name); delete c.of[name]; ui.open.push(name);
+  } else {
+    const has = typesOf(tab).includes(name);
+    if (!has) { c.add.push(name); if (c.groups) c.of[name] = group; }
+    on.add(name);
+    if (c.groups) ui.open.push(has ? groupOf(tab, name) : group);
+    if (has) toast('已經有這個類型，幫你勾起來了');
+  }
+  pushTypes(tab, c).catch(e => toast('類型沒存到雲端：' + e.message, 6000));
+  redrawPicker(p, {on, ui}); redrawOthers(p, tab);
+}
+/* 按「儲存」：算出改名、刪除、搬移，確認後一次送出 */
+async function saveEdit(p, group) {
+  const tab = p.dataset.ptab, c = cloneCfg(tab), map = {}, grp = p.querySelector('.grp.editing');
+  const groupDel = grp.querySelector('[data-gdel]')?.classList.contains('on');
+  let gname = group;
+  const gin = grp.querySelector('[data-gname]');
+  if (gin && !groupDel) {
+    gname = gin.value.trim();
+    if (!gname || gname === '其他') throw new Error('大分類名稱不能空白，也不能叫「其他」');
+    if (gname !== group) map[group] = gname;
+  }
+  const rows = [...grp.querySelectorAll('.erow')].map(r => ({old:r.dataset.old, name:r.querySelector('[data-ename]').value.trim(), del:r.classList.contains('gone'), to:r.querySelector('[data-move]')?.value}));
+  for (const r of rows) {
+    if (r.del && r.old) map[r.old] = '';
+    else if (!r.del && r.old && r.name && r.name !== r.old) map[r.old] = r.name;
+  }
+  if (groupDel) map[group] = '';
+  const used = n => data.filter(s => s.tab === tab && s.categories.includes(n)).length;
+  const exists = typesOf(tab);
+  const notes = [];
+  for (const [from, to] of Object.entries(map)) {
+    if (!to) notes.push(`刪除「${from}」：${used(from)} 筆會拿掉這個標籤`);
+    else if (exists.includes(to)) notes.push(`「${from}」併入「${to}」`);
+  }
+  if (groupDel) notes.push('底下的類型移到「其他」，資料不會刪');
+  if (notes.length && !await ask(notes.join('\n'), '確定', '取消')) return;
+  for (const [from, to] of Object.entries(map)) {
+    if (TABS[tab].types.includes(from) && !c.hide.includes(from)) c.hide.push(from);
+    c.add = c.add.filter(x => x !== from);
+    if (c.groups) delete c.of[from];
+  }
+  if (c.groups && group !== FLAT) {
+    if (groupDel) {
+      c.groups = c.groups.filter(x => x !== group);
+      for (const k of Object.keys(c.of)) if (c.of[k] === group) c.of[k] = '其他';
+      for (const r of rows) if (r.old && !r.del) c.of[r.name || r.old] = '其他';
+    } else if (gname !== group) {
+      c.groups = c.groups.includes(gname) ? c.groups.filter(x => x !== group) : c.groups.map(x => x === group ? gname : x);
+      for (const k of Object.keys(c.of)) if (c.of[k] === group) c.of[k] = gname;
+    }
+  }
+  for (const r of rows) {
+    const name = r.name || r.old;
+    if (!name || r.del) continue;
+    c.hide = c.hide.filter(x => x !== name);
+    if (!c.add.includes(name) && !TABS[tab].types.includes(name) && !c.groups?.includes(name)) c.add.push(name);
+    if (c.groups && !groupDel) c.of[name] = r.to && r.to !== group ? r.to : gname;
+  }
+  const on = pickerOn(p), before = typeCfg[tab];
+  try { await pushTypes(tab, c, map); }
+  catch (e) { typeCfg = {...typeCfg, [tab]: before}; store.set('types', typeCfg); throw e; }
+  applyMap(tab, map);
+  redrawPicker(p, {on, ui:{open:[groupDel ? '其他' : gname]}, map}); redrawOthers(p, tab, map);
+  toast('已儲存');
+}
+addEventListener('click', e => {
+  const b = e.target.closest('button'), p = b?.closest('.picker');
+  if (!p) return;
+  const d = b.dataset, openNow = () => [...p.querySelectorAll('[data-group]')].filter(g => !g.querySelector('.subs').hidden).map(g => g.dataset.group);
+  if ('fold' in d) {
+    const open = openNow();
+    redrawPicker(p, {ui:{open: open.includes(d.fold) ? open.filter(x => x !== d.fold) : [...open, d.fold]}});
+  } else if ('unpick' in d) {
+    const on = pickerOn(p); on.delete(d.unpick); redrawPicker(p, {on, ui:{open:openNow()}});
+  } else if ('add' in d) {
+    redrawPicker(p, {ui:{open:openNow(), adding:d.add}}); p.querySelector('[data-newname]').focus();
+  } else if ('addok' in d) {
+    const name = p.querySelector('[data-newname]').value.trim();
+    if (name) addType(p, d.addok, name); else redrawPicker(p, {ui:{open:openNow()}});
+  } else if ('pen' in d) redrawPicker(p, {ui:{open:openNow(), edit:d.pen}});
+  else if ('cancel' in d) { redrawPicker(p, {ui:{open:openNow()}}); }
+  else if ('del' in d) { const r = b.closest('.erow'); b.textContent = r.classList.toggle('gone') ? '↺' : '×'; }
+  else if ('gdel' in d) b.textContent = b.classList.toggle('on') ? '不刪大類' : '刪除大類';
+  else if ('erow' in d) {
+    const groups = groupList(p.dataset.ptab);
+    p.querySelector('.erows').insertAdjacentHTML('beforeend', `<div class="erow" data-old=""><input data-ename placeholder="類型名稱">${groups ? `<select data-move hidden><option value="${esc(d.erow)}"></option></select>` : ''}<button type="button" class="tx" data-del>×</button></div>`);
+    p.querySelector('.erows').lastElementChild.querySelector('input').focus();
+  } else if ('save' in d) busy(b, () => saveEdit(p, d.save));
+});
+addEventListener('change', e => {
+  const p = e.target.closest?.('.picker');
+  if (p && e.target.matches('input[type=checkbox][value]')) redrawPicker(p, {ui:{...jget(p, 'ui', {}), open:[...p.querySelectorAll('[data-group]')].filter(g => !g.querySelector('.subs').hidden).map(g => g.dataset.group)}});
+});
+addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches?.('.picker [data-newname]')) { e.preventDefault(); e.target.closest('.addrow').querySelector('[data-addok]').click(); }
+});
+/* 清單頁的類型篩選：同一套分組。回傳選到的名稱（''＝全部），取消回傳 null */
+function pickType(tab, used, current) {
+  return new Promise(ok => {
+    const m = document.createElement('div');
+    m.className = 'modal';
+    const groups = groupList(tab), open = new Set(current && groups ? [groupOf(tab, current)] : []);
+    const opt = (v, label = v) => `<button type="button" class="topt ${v === current ? 'on' : ''}" data-t="${esc(v)}">${esc(label)}</button>`;
+    const draw = () => {
+      const body = !groups ? `<div class="subs">${used.map(c => opt(c)).join('')}</div>` : groups.map(g => {
+        const other = g === '其他', items = used.filter(c => groupOf(tab, c) === g && c !== g);
+        if (!items.length && !used.includes(g)) return '';
+        if (other) return `<div class="grp"><div class="ghead"><span class="gname">其他</span></div><div class="subs">${items.map(c => opt(c)).join('')}</div></div>`;
+        return `<div class="grp"><div class="ghead"><button type="button" class="gname" data-open="${esc(g)}">${esc(g)}<em>${open.has(g) ? '▾' : '▸'}</em></button>${opt(g, '全部')}</div>
+          <div class="subs" ${open.has(g) ? '' : 'hidden'}>${items.map(c => opt(c)).join('')}</div></div>`;
+      }).join('');
+      m.innerHTML = `<div class="box tpick" role="dialog" aria-modal="true">${opt('', '全部類型')}${body}<button type="button" class="btn" data-close>取消</button></div>`;
+    };
+    m.onclick = e => {
+      const b = e.target.closest('button');
+      if (e.target === m || (b && 'close' in b.dataset)) { m.remove(); ok(null); return; }
+      if (!b) return;
+      if ('open' in b.dataset) { open.has(b.dataset.open) ? open.delete(b.dataset.open) : open.add(b.dataset.open); const y = m.querySelector('.tpick').scrollTop; draw(); m.querySelector('.tpick').scrollTop = y; }
+      else if ('t' in b.dataset) { m.remove(); ok(b.dataset.t); }
+    };
+    draw();
+    document.body.appendChild(m);
   });
 }
 
@@ -1937,7 +2120,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const searchBox = $('#q'), results = $('#results');
 const plain = t => String(t || '').toLowerCase().replace(/臺/g, '台').replace(/\s+/g, '');
 const haystack = s => plain([s.name, s.nameLocal, s.country, s.city, s.district, s.area, s.address, s.chain, s.storeName, s.price, s.note, TABS[s.tab]?.label,
-  ...(s.categories || []), ...(s.items || []).flatMap(i => [i.name, i.ja]), ...(s.kai ? [BRAND[brandOf(s)].name, s.kai.zh, s.kai.pref, s.kai.en] : [])].join('|'));
+  ...(s.categories || []), ...(s.categories || []).map(c => groupOf(s.tab, c)).filter(g => g !== '其他'), ...(s.items || []).flatMap(i => [i.name, i.ja]), ...(s.kai ? [BRAND[brandOf(s)].name, s.kai.zh, s.kai.pref, s.kai.en] : [])].join('|'));
 function findStores(q) {
   const words = String(q).split(/[\s　]+/).map(plain).filter(Boolean);
   if (!words.length) return [];
