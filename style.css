@@ -277,3 +277,20 @@ main#view{min-height:70vh}
 .topt{border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:7px 10px;font:inherit;color:var(--ink);min-width:0}
 .topt.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .tpick>.topt{width:100%;margin-bottom:8px}.tpick>.btn{width:100%}
+
+/* 第 18 版：大分類大按鈕 */
+.ghead{min-height:56px;gap:10px}
+.ghead>input[type=checkbox]{width:24px;height:24px}
+.picker .gname{flex:0 0 auto;align-self:stretch}
+.gname.plain{flex:0 0 auto}
+.gname.wide{flex:1;align-self:stretch}
+.gfill{flex:1;align-self:stretch;background:none;border:0;padding:0;text-align:right;font:inherit;font-size:13px;color:var(--accent)}
+.chev{width:44px;height:44px;flex:none;margin-right:-4px;border:0;border-radius:50%;background:#f9dcc8;color:var(--accent);display:flex;align-items:center;justify-content:center;padding:0}
+.chev.up svg{transform:rotate(180deg)}
+.pen{width:44px;height:44px}
+.topt{min-height:44px}
+/* 景點交通 */
+.transit>span{display:block;margin:8px 0 4px}
+.trow{display:flex;gap:8px;align-items:center;margin-bottom:8px}.form .trow input{flex:1;min-width:0;margin:0}
+.trow i,.tlist i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:13px;display:flex;align-items:center;justify-content:center}
+.tlabel{margin-bottom:4px}.tlist{list-style:none;padding:0;margin:0 0 12px}.tlist li{display:flex;gap:8px;align-items:flex-start;margin-bottom:6px}.tlist li i{margin-top:1px}
