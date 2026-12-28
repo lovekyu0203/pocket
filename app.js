@@ -45,7 +45,15 @@ function fixPlace(s) {
   const district = String(s.district || ''), town = c.endsWith('市') ? c : ['箱根','輕井澤','軽井沢'].includes(base) ? base : base + '市';
   return {...s, city: pref, district: district.startsWith(base) ? district : town + district};
 }
-const cityOf = s => cityName(s.city);
+/* 台灣的竹北市自成一格，不算在新竹縣裡（原本存的資料不用改） */
+const isZhubei = s => {
+  if (countryKey(String(s.country || '').replace(/臺/g, '台')) !== '台灣') return false;
+  const city = cityName(s.city);
+  if (city === '竹北市') return true;
+  if (CHANNELS.includes(city)) return false;
+  return (['新竹縣','新竹市','新竹','待確認'].includes(city) && /竹北/.test(s.district || '')) || /新竹[縣市]?竹北[市]/.test(s.address || '');
+};
+const cityOf = s => isZhubei(s) ? '竹北市' : cityName(s.city);
 const CHAINS = {
   超商: {台灣:['7-11','全家','萊爾富','其他'], 日本:['7-11','FamilyMart','Lawson','Seicomart','其他']},
   超市: {台灣:['全聯','LOPIA',"city'super",'其他'], 日本:['LOPIA','其他']}
@@ -373,7 +381,13 @@ const doneSection = (tab, list) => {
   return done.length ? `<div class="divider">${TABS[tab].verb}過了</div><div class="grid">${groupsOf(done).map(g => blockHtml(g.key, g.list.sort(byNew))).join('')}</div>` : '';
 };
 
-const shapeOf = (country, city) => REGION_SHAPES[country]?.[city] || (city === country && (country === '香港' || country === '新加坡') ? COUNTRY_SHAPES[country] : SHAPES[city]);
+/* 有地區圖就用地區圖；對不到的城市先用國家剪影，不讓方格空白 */
+const shapeOf = (country, city) => {
+  const k = countryKey(String(country || '').replace(/臺/g, '台'));
+  if (city === '待確認' || city === '不限分店') return undefined;
+  const towns = REGION_SHAPES[k] || {}, short = city.replace(/市$/, '');
+  return towns[city] || towns[short] || SHAPES[city] || COUNTRY_SHAPES[k];
+};
 /* 台灣的店家、景點、飯店只放招牌名稱 */
 const twPlain = s => countryKey(String(s.country || '').replace(/臺/g,'台')) === '台灣' && s.tab !== 'buy' && (!s.nameLocal || norm(s.nameLocal) === norm(s.name));
 /* 品牌商標直接讀官網的圖（不放進自己的網站），白色圖用樣式轉黑 */
@@ -977,7 +991,7 @@ function fromAI(r) {
 const suppHtml = `<div class="supp"><b>補充資料</b><p><input type="file" data-sfiles accept="image/*" multiple></p>
   <textarea data-stext rows="2" placeholder="或貼網址、文字"></textarea><div class="row"><button type="button" class="btn" data-sgo>讓 AI 讀補充資料</button></div></div>`;
 /* 讀使用者給的截圖／網址（多張圖合起來當一篇讀），回傳 [{s, photos, first}] */
-async function readSupplement(files, text, name) {
+async function readSupplement(files, text, name, onFail) {
   if (!files.length && !text) { alert('請先選截圖，或貼上網址'); return null; }
   progress('AI 讀補充資料');
   try {
@@ -987,7 +1001,10 @@ async function readSupplement(files, text, name) {
     return found.map((r, n) => ({s: fromAI(r), photos: n === 0 ? covers : [], first: n === 0}));
   } catch (e) {
     const msg = String(e.message || e);
-    alert(msg.includes('AI 忙線中') ? 'AI 忙線中，請稍後再試' : '有資料讀不到：\n' + msg + '\n\n網址讀不到的話，請改傳截圖。');
+    const why = msg.includes('AI 忙線中') ? 'AI 忙線中' : '有資料讀不到：\n' + msg;
+    progress('');
+    if (onFail && files.length) { if (await ask(why + '\n\n要改成直接放進照片嗎？', '直接放照片', '先不要')) await onFail(); }
+    else alert(why + (msg.includes('AI 忙線中') ? '，請稍後再試' : '\n\n網址讀不到的話，請改傳截圖。'));
     return null;
   } finally { progress(''); }
 }
@@ -1056,8 +1073,8 @@ function detail() {
   bindForm(el, model);
   bindPhotos(el, model);
   view.querySelectorAll('.gallery img').forEach(i => i.onclick = () => { const hero = view.querySelector('.hero .pic'); if (hero && i.src) hero.src = i.src; });
-  const supplement = async (files, text) => {
-    const found = await readSupplement(files, text, s.name);
+  const supplement = async (files, text, onFail) => {
+    const found = await readSupplement(files, text, s.name, onFail);
     if (!found) return false;
     Object.assign(model, readForm(el, model));
     const hit = found.filter(x => x.s.tab === model.tab), use = hit.length ? hit : found.filter(x => x.first);
@@ -1078,17 +1095,17 @@ function detail() {
   el.querySelector('[data-sgo]').onclick = e => busy(e.target, () => supplement(...suppInput(el.querySelector('.supp'))));
   // 記住正在編輯的內容，分享別的圖進來時才回得來
   const box = view.querySelector('details');
-  if (back) box.open = true;
+  if (back?.model) box.open = true;
   snapshot = () => {
     if (!el.isConnected) return null;
-    if (!box.open) return null;
+    if (!box.open) return {id:s.id, at:Date.now(), model:null};
     Object.assign(model, readForm(el, model));
     return {id:s.id, at:Date.now(), model};
   };
-  box.addEventListener('toggle', () => box.open ? keepEditing() : forgetEditing());
+  box.addEventListener('toggle', keepEditing);
   detailActions = {
-    photos: async files => { for (const f of files) model.pics.push({b64: await fileJpeg(f), added:true}); el.querySelector('.photos').outerHTML = photosHtml(model); bindPhotos(el, model); await loadPhotos(); el.querySelector('.photos').scrollIntoView({block:'center'}); toast('照片加好了，按「確認儲存」才會存', 6000); },
-    supplement
+    photos: async files => { box.open = true; for (const f of files) model.pics.push({b64: await fileJpeg(f), added:true}); el.querySelector('.photos').outerHTML = photosHtml(model); bindPhotos(el, model); await loadPhotos(); el.querySelector('.photos').scrollIntoView({block:'center'}); toast('照片加好了，按「確認儲存」才會存', 6000); },
+    supplement: async (files, text, onFail) => { const ok = await supplement(files, text, onFail); if (ok) box.open = true; return ok; }
   };
   const cur = () => data.find(x => x.id === s.id);
   const quick = async (patch, box) => {
@@ -1253,7 +1270,7 @@ async function analyze(jobs) {
 
 /* ---------- 重複比對 ---------- */
 const norm = x => String(x || '').toLowerCase().replace(/[\s\-_.·・()（）]/g, '');
-const samePlace = (x, s) => cityOf(x) === cityName(s.city) && (!x.chain || !s.chain || x.chain === s.chain) && (x.district === s.district || !x.district || !s.district);
+const samePlace = (x, s) => cityOf(x) === cityOf(s) && (!x.chain || !s.chain || x.chain === s.chain) && (x.district === s.district || !x.district || !s.district);
 /* 回傳 {old, exact}：名稱一樣，或 AI 認為是同一個 */
 function matchOf(s) {
   const same = data.find(x => x.tab === s.tab && (s.tab === 'buy' || samePlace(x, s)) && (   // 商品不管在哪裡買，同名就是同一個
@@ -2012,25 +2029,6 @@ async function loadEditing() {
 }
 addEventListener('pagehide', keepEditing);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepEditing(); });
-async function shareIntoEditing(b) {
-  keepEditing();
-  const s = editing && Date.now() - editing.at < 30 * 60000 && data.find(x => x.id === editing.id);
-  if (!s) return false;
-  const opts = [...(b.files.length ? [['photos', `加到「${s.name}」的照片`]] : []), ['supp', `給 AI 當「${s.name}」的補充資料`], ['new', '另外新增一筆']];
-  const what = opts[await choose('這次分享的要放哪裡？', opts.map(o => o[1]))][0];
-  if (what === 'new') return false;
-  if (state.page !== 'detail' || state.id !== s.id) {
-    const keep = editing;
-    go({page:'detail', tab:s.tab, id:s.id});
-    editing = keep; detail(); await loadPhotos();
-  }
-  if (what === 'photos') await detailActions.photos(b.files);
-  else if (!await detailActions.supplement(b.files, b.text)) { await countFail(b.keys); return true; }
-  keepEditing();
-  await dropShared(b.keys);
-  return true;
-}
-
 /* ---------- 左右滑：換到同一層的隔壁 ---------- */
 const HOME_TABS = ['food','shop','sight','hotel','buy','trips'];
 /* 首頁方格的排列順序 */
@@ -2134,20 +2132,49 @@ async function countFail(keys) {
   store.set('fails', {...fails, [keys[0]]: n});
   if (n >= 3) await dropShared(keys);
 }
+/* 回傳 true＝併進現有的那筆（或這次先不處理），false＝當成新的一筆 */
+async function shareInto(b) {
+  keepEditing();
+  const rec = editing && Date.now() - editing.at < 30 * 60000 && data.find(x => x.id === editing.id);
+  const targets = [...(rec ? [{rec, name:rec.name}] : []), ...openDrafts().map(d => ({d, name:draftName(d)}))];
+  if (!targets.length) return false;
+  const pick = await choose('這次分享的要放哪裡？', [...targets.map(t => '補充：' + t.name), '另外新增一筆']);
+  const t = targets[pick];
+  if (!t) return false;
+  const direct = b.files.length && await choose(`要怎麼放進「${t.name}」？`, ['直接放進照片', '給 AI 分析']) === 0;
+  let addPhotos;
+  if (t.rec) {
+    if (state.page !== 'detail' || state.id !== t.rec.id) {
+      const keep = editing;
+      go({page:'detail', tab:t.rec.tab, id:t.rec.id});
+      editing = keep; detail(); await loadPhotos();
+    }
+    addPhotos = () => detailActions.photos(b.files);
+  } else {
+    if (state.page !== 'drafts') go({page:'drafts'}); else keepForms();
+    addPhotos = async () => {
+      for (const f of b.files) t.d.pics.push({b64: await fileJpeg(f), added:true, on:true});
+      [t.d.s, ...(t.d.goods || [])].forEach(o => o.stale = true);   // 合併比對畫面也要看得到新照片
+      redrawDrafts(); await loadPhotos(); toast('照片加好了，按「儲存」才會存', 6000);
+    };
+  }
+  let done = false;
+  const viaPhotos = async () => { await addPhotos(); done = true; };
+  if (direct) await viaPhotos();
+  else if (t.rec) done = await detailActions.supplement(b.files, b.text, viaPhotos) || done;
+  else {
+    const found = await readSupplement(b.files, b.text, t.name, viaPhotos);
+    if (found) { keepForms(); applySupplement(t.d, found); done = true; }
+  }
+  // AI 讀不到又沒改放照片：留著下次再問，失敗三次就丟掉
+  if (!done) { await countFail(b.keys); return true; }
+  if (t.rec) keepEditing(); else await keepDrafts(false);
+  await dropShared(b.keys);
+  return true;
+}
 async function takeShared(batches) {
   for (const b of batches) {
-    if (await shareIntoEditing(b)) continue;
-    const open = openDrafts();
-    let pick = open.length;
-    if (open.length) pick = await choose('這次分享的要放哪裡？', [...open.map(d => '補充：' + draftName(d)), '新的一筆']);
-    if (pick < open.length) {
-      const d = open[pick];
-      if (state.page !== 'drafts') go({page:'drafts'}); else keepForms();
-      const found = await readSupplement(b.files, b.text, draftName(d));
-      if (!found) { await countFail(b.keys); continue; }
-      keepForms(); applySupplement(d, found);
-      await keepDrafts(false); await dropShared(b.keys);
-    } else {
+    if (!await shareInto(b)) {
       if (state.page !== 'drafts') { if (state.page !== 'add') openAdd(); drafts = openDrafts(); failures = []; }
       const jobs = await jobsFrom(b.files, b.text, '分享的內容');
       jobs.forEach(j => j.keys = b.keys);
