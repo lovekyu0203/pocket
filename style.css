@@ -294,3 +294,16 @@ main#view{min-height:70vh}
 .trow{display:flex;gap:8px;align-items:center;margin-bottom:8px}.form .trow input{flex:1;min-width:0;margin:0}
 .trow i,.tlist i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:13px;display:flex;align-items:center;justify-content:center}
 .tlabel{margin-bottom:4px}.tlist{list-style:none;padding:0;margin:0 0 12px}.tlist li{display:flex;gap:8px;align-items:flex-start;margin-bottom:6px}.tlist li i{margin-top:1px}
+
+/* 第 19 版 */
+#edit>.saverow{position:sticky;bottom:0;z-index:5;margin:12px -4px 0;padding:10px 4px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:1.5px solid #e6dacb}
+.favstar{position:absolute;left:-4px;top:-6px;width:46px;height:46px;transform:rotate(-12deg);pointer-events:none;z-index:2}.favstar svg,.favchk svg{width:100%;height:100%;display:block}
+.favchk{margin-left:auto}.favchk svg{width:28px;height:28px}
+.favbtn[aria-pressed=true]{background:#ffd43b;border-color:#d99a00;color:#4a3b00}
+.addr{display:flex;gap:8px;align-items:center;margin:6px 0}.addr>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.pin{flex:none;width:40px;height:40px;border-radius:50%;background:#f9dcc8;color:var(--accent);display:flex;align-items:center;justify-content:center}.pin svg{width:22px;height:22px}
+.branches{margin:6px 0 10px}.brow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 0;border-top:1.5px dashed #e6dacb}
+.form .brow input{margin:0;min-width:0}.form .brow [name=bname]{flex:1}.form .brow [name=baddr]{flex:1 0 100%}
+.phead{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;background:none;border:0;padding:0;font:inherit;text-align:left}
+.phead .chev{margin-right:0}.picker.shown .phead .chev svg{transform:rotate(180deg)}
+.picker:not(.shown) .pbody{display:none}
