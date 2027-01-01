@@ -1,5 +1,5 @@
-const SHELL = 'shell-v20';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'kai.js', 'share.html', 'share.js', 'shapes.js', 'cover.js', 'manifest.webmanifest', 'icon-192.png'];
+const SHELL = 'shell-v21';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'kai.js', 'mat.js', 'black.js', 'share.html', 'share.js', 'shapes.js', 'cover.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
