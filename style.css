@@ -373,3 +373,5 @@ header #blackGo{background:none;border:0;font-size:20px;line-height:1;padding:6p
 .btabs button.on{background:#2b2b2b;color:#fff}
 
 .months summary{cursor:pointer;padding:6px 0}.months summary::after{content:" ▾"}.months[open] summary::after{content:" ▴"}.months>div{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.months .chk{margin:0}
+/* 提示訊息要浮在固定的儲存列上面 */
+#toast{z-index:8}body:has(#edit .saverow):has(details[open] #edit) #toast{bottom:84px}
